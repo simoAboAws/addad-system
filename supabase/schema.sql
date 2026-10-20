@@ -194,6 +194,10 @@ create table if not exists public.messages (
   created_at  timestamptz not null default now(),
   sent_at     timestamptz
 );
+-- تقارير التسليم من tweetsms (delivered · pending · phone_off · undelivered)
+alter table public.messages add column if not exists dlr_status text;
+alter table public.messages add column if not exists dlr_at timestamptz;
+
 create unique index if not exists messages_one_reading_per_cycle
   on public.messages(cycle_id, customer_id) where kind = 'reading';
 create index if not exists messages_company_idx on public.messages(company_id, created_at desc);

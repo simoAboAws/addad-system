@@ -57,7 +57,7 @@ await p.waitForSelector(".shell");
 const customers = [
   { name: "محمد سليمان", phone: "0599000001", initial: "1405.5", debt: "0", special: false },
   { name: "خالد عيسى", phone: "0599000002", initial: "800", debt: "10", special: true },
-  { name: "ليلى حسن", phone: "0569000003", initial: "50", debt: "0", special: false },
+  { name: "ليلى حسن", phone: "0569001111", initial: "50", debt: "0", special: false },
   { name: "أبو سامر", phone: "0599000000", initial: "2200", debt: "120", special: false },
   { name: "سعاد يوسف", phone: "", initial: "300", debt: "0", special: false },
 ];
@@ -122,6 +122,11 @@ await p.click(".modal.is-open .modal__foot .btn--primary");
 await p.waitForTimeout(4000);
 await shot(p, "messages-after-send");
 const afterSend = await toastText(p);
+await p.click("text=تحديث حالة التسليم");
+await p.waitForTimeout(2500);
+const dlrToast = await toastText(p);
+await p.evaluate(() => window.scrollTo(0, 0));
+await shot(p, "messages-delivery");
 
 // دفعة لخالد
 await p.goto(SITE + "#/customers");
@@ -225,5 +230,5 @@ await e.click('button[type="submit"]');
 await e.waitForTimeout(250);
 await shot(e, "login-error");
 
-console.log(JSON.stringify({ afterSend, payToast, badgeOffline, badgeOnline, problems }, null, 2));
+console.log(JSON.stringify({ afterSend, dlrToast, payToast, badgeOffline, badgeOnline, problems }, null, 2));
 await browser.close();

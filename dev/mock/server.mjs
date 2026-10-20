@@ -53,6 +53,35 @@ startChild(POSTGREST_BIN, [], {
   PGRST_LOG_LEVEL: "warn",
 });
 
+// ---------- tweetsms مقلّد (نفس صيغ الرد الحقيقية) ----------
+// المفتاح الصح: TESTKEY. الرقم اللي بينتهي 0000 → -2، 1111 → لم تصل، 2222 → الجوال مطفي
+const TWEETSMS_PORT = API_PORT + 5;
+const smsSent = [];
+http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  if (url.pathname === "/api.php/office/get_archive" && req.method === "POST") {
+    const body = JSON.parse((await readBody(req)).toString() || "{}");
+    if (body.api_key !== "TESTKEY") return send(res, 200, { status: "error", code: -110 });
+    const all = smsSent.map((m) => ({ msg_id: m.id, sender: m.sender, number: m.to, numbers_count: 1, status: "", status_code: "1",
+      dlr_status: m.to.endsWith("1111") ? "undelivered" : m.to.endsWith("2222") ? "phone_off" : "delivered", dlr_time: "2026-10-20 12:00:08" }));
+    const start = Number(body.DisplayStart ?? 0), len = Number(body.DisplayLength ?? 20);
+    return send(res, 200, { status: "success", code: 999, TotalRecords: all.length, archive: all.slice(start, start + len) });
+  }
+  const comm = url.searchParams.get("comm"), key = url.searchParams.get("api_key");
+  res.writeHead(200, { "content-type": "text/plain" });
+  if (comm === "chk_balance") return res.end(key === "TESTKEY" ? "250" : "0");
+  if (comm === "sendsms") {
+    const to = url.searchParams.get("to") ?? "";
+    if (key !== "TESTKEY") return res.end(`-110:0:${to}`);
+    if (!url.searchParams.get("sender")) return res.end(`-100:0:${to}`);
+    if (to.endsWith("0000")) return res.end(`-2:0:${to}`);
+    const id = String(20000 + smsSent.length);
+    smsSent.push({ id, to, sender: url.searchParams.get("sender") });
+    return res.end(`1:${id}:${to}`);
+  }
+  res.end("-100");
+}).listen(TWEETSMS_PORT);
+
 const FUNCTIONS = {};
 const fnDir = path.join(ROOT, "supabase/functions");
 let fnPort = API_PORT + 10;
@@ -63,7 +92,7 @@ for (const name of fs.readdirSync(fnDir)) {
   FUNCTIONS[name] = port;
   startChild(DENO_BIN, ["run", "-A", "--quiet", "--node-modules-dir=none", path.join(ROOT, "dev/mock/deno_wrapper.ts"), entry], {
     PORT: String(port), SUPABASE_URL: API_URL, SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
-    SUPABASE_ANON_KEY: PUBLISHABLE, SMS_DRY_RUN: "1",
+    SUPABASE_ANON_KEY: PUBLISHABLE, TWEETSMS_BASE: `http://127.0.0.1:${TWEETSMS_PORT}/api.php`,
   });
 }
 

@@ -4,7 +4,7 @@ import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
 import { Modal, Toast, busy, badge, emptyState, sectionTitle, spinner, select } from "../ui/components.js";
 
-const STATUS = { pending: ["بالانتظار", "muted"], sending: ["عم تنبعت", "info"], sent: ["أُرسلت", "ok"], delivered: ["وصلت", "ok"], failed: ["فشلت", "danger"] };
+const STATUS = { pending: ["بالانتظار", "muted"], sending: ["عم تنبعت", "info"], sent: ["أُرسلت", "ok"], delivered: ["وصلت ✅", "ok"], failed: ["فشلت", "danger"] };
 const KIND = { reading: "قراءة", reminder: "تذكير", broadcast: "جماعية", receipt: "وصل" };
 
 export class MessagesView {
@@ -19,10 +19,24 @@ export class MessagesView {
     this.#cycleBox = h("section", { class: "card" });
     this.#logBox = h("section", { class: "card" });
     this.#el = h("div", { class: "page messages" }, this.#statusCard(), this.#cycleBox, this.#broadcastCard(), this.#logBox);
-    this.#load();
+    this.#load().then(() => this.#syncDelivery(false));
   }
 
   get element() { return this.#el; }
+
+  /** تقارير التسليم من tweetsms (تلقائي عند فتح الصفحة إذا في رسائل لسا ما تأكد وصولها) */
+  async #syncDelivery(manual) {
+    const waiting = this.#messages.some((m) => m.status === "sent" && m.sent_at && Date.now() - new Date(m.sent_at) < 7 * 86400000);
+    if (!manual && !waiting) return;
+    try {
+      const r = await this.#app.api.invoke("send-sms", { action: "dlr" });
+      if (manual) Toast.ok(`انفحصت ${r.checked} رسالة: وصلت ${r.delivered}، لم تصل ${r.undelivered}، الجوال مطفي ${r.phone_off}`);
+      else if (r.undelivered) Toast.show(`${r.undelivered} رسالة لم تصل للجوال. فيك تعيد إرسالها.`, { type: "warn" });
+      if (r.delivered || r.undelivered || r.phone_off) await this.#load();
+    } catch (e) {
+      if (manual) Toast.error(e.message);
+    }
+  }
 
   #statusCard() {
     const st = this.#app.store.state.smsStatus;
@@ -46,7 +60,7 @@ export class MessagesView {
     mount(this.#cycleBox, h("div", { class: "center-pad" }, spinner()));
     try {
       this.#messages = await api.select("messages", (q) => q.eq("company_id", store.profile.company_id).order("created_at", { ascending: false }).limit(300),
-        "id, kind, status, phone, body, parts, error, created_at, sent_at, cycle_id, customer_id");
+        "id, kind, status, phone, body, parts, error, created_at, sent_at, cycle_id, customer_id, dlr_status");
     } catch (e) {
       mount(this.#cycleBox, h("p", { class: "muted", text: e.network ? "مركز الرسائل بحاجة نت" : e.message }));
       return;
@@ -66,14 +80,16 @@ export class MessagesView {
       sectionTitle(`رسائل الدورة ${cycle.number}`),
       h("div", { class: "msg-stats" },
         this.#stat("قراءات جاهزة", readings), this.#stat("أُرسلت", count(["sent", "delivered"]), "ok"),
-        this.#stat("بالانتظار", count(["pending", "sending"])), this.#stat("فشلت", failed.length, failed.length ? "danger" : "")),
+        this.#stat("وصلت ✅", count(["delivered"]), "ok"), this.#stat("فشلت / لم تصل", failed.length, failed.length ? "danger" : "")),
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn--amber btn--lg", disabled: !this.#app.store.writable, on: { click: (e) => busy(e.currentTarget, () => this.#preview(cycle)) } },
           icon("send", 20), h("span", { text: "معاينة وإرسال رسائل الدورة" })),
         failed.length > 0 && h("button", { class: "btn btn--danger-ghost", on: { click: (e) => busy(e.currentTarget, () => this.#send(failed.map((m) => m.id), "إعادة إرسال")) } },
           icon("refresh", 18), h("span", { text: `إعادة إرسال الفاشلة (${failed.length})` })),
         stuck.length > 0 && h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#send(stuck.map((m) => m.id), "إرسال")) } },
-          h("span", { text: `إرسال المعلّقة (${stuck.length})` }))),
+          h("span", { text: `إرسال المعلّقة (${stuck.length})` })),
+        h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#syncDelivery(true)) } },
+          icon("refresh", 18), h("span", { text: "تحديث حالة التسليم" }))),
       h("p", { class: "muted small", text: "الرسالة ما بتنبعت مرتين لنفس الزبون بنفس الدورة. بعد الإرسال، تعديل القراءة صار للمدير بس." }));
   }
 
@@ -174,7 +190,7 @@ export class MessagesView {
     mount(this.#logBox, sectionTitle("آخر الرسائل"),
       !rows.length ? emptyState("لسا ما انبعت شي", "message") :
         h("ul", { class: "msg-log" }, rows.map((m) => {
-          const [label, cls] = STATUS[m.status] ?? ["?", ""];
+          const [label, cls] = m.status === "sent" && m.dlr_status === "phone_off" ? ["الجوال مطفي", "warn"] : STATUS[m.status] ?? ["?", ""];
           return h("li", { class: "msg-log__row" },
             h("div", { class: "msg-log__info" },
               h("strong", { text: cust[m.customer_id]?.name ?? m.phone }),

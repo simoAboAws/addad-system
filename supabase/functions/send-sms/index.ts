@@ -1,7 +1,7 @@
 // ============================================================
 //  Edge Function: send-sms
 //  الإرسال عبر tweetsms.ps. المفتاح بينقرأ هون بس، وما بيطلع للمتصفح ولا بينكتب بأي log.
-//  الإجراءات: send {message_ids} / balance / test {company_id} (للمطوّر)
+//  الإجراءات: send {message_ids} / balance / dlr (تقارير التسليم) / test و test_send (للمطوّر)
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2.79.0";
 
@@ -30,7 +30,7 @@ const TWEETSMS_ERRORS: Record<string, string> = {
 };
 
 class TweetSmsProvider {
-  static BASE = "https://tweetsms.ps/api.php";
+  static BASE = Deno.env.get("TWEETSMS_BASE") ?? "https://tweetsms.ps/api.php";
   #apiKey: string;
   #sender: string;
   #dryRun: boolean;
@@ -98,6 +98,23 @@ class TweetSmsProvider {
     url.searchParams.set("api_key", this.#apiKey);
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     return (await res.text()).trim().slice(0, 60);
+  }
+
+  /** أرشيف tweetsms (تقارير التسليم): POST JSON على office/get_archive، صفحات من 500 */
+  async archive(fromDate: string, toDate: string) {
+    const out: Array<{ msg_id: string; dlr_status: string; dlr_time: string | null; status: string }> = [];
+    if (this.#dryRun) return out;
+    for (let start = 0; start < 20000; start += 500) {
+      const res = await fetch(`${TweetSmsProvider.BASE}/office/get_archive`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(20000),
+        body: JSON.stringify({ api_key: this.#apiKey, from_time: fromDate, to_time: toDate, DisplayLength: 500, DisplayStart: start }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!j || j.status !== "success") throw new Error(`رد أرشيف tweetsms غير متوقع: ${JSON.stringify(j ?? {}).slice(0, 120)}`);
+      for (const a of j.archive ?? []) out.push({ msg_id: String(a.msg_id), dlr_status: a.dlr_status ?? "", dlr_time: a.dlr_time || null, status: a.status ?? "" });
+      if ((j.archive ?? []).length < 500 || out.length >= Number(j.TotalRecords ?? 0)) break;
+    }
+    return out;
   }
 
   // فحص الربط: طلب الرصيد وإرجاع رد tweetsms كما هو (بدون إرسال رسائل وبدون صرف رصيد)
@@ -215,6 +232,37 @@ class SmsService {
     return { status: "ok", balance: await provider.balance() };
   }
 
+  /** تحديث حالة التسليم للرسائل المرسلة بآخر 7 أيام */
+  async dlr() {
+    if (!this.#isAdmin) throw new HttpError(403, "للمدير فقط");
+    const provider = await this.#provider();
+    const since = new Date(Date.now() - 7 * 86400000);
+    const { data: msgs, error } = await this.#db.from("messages").select("id, provider_id, sent_at, dlr_status")
+      .eq("company_id", this.#caller!.company_id).eq("status", "sent").gte("sent_at", since.toISOString()).not("provider_id", "is", null);
+    if (error) throw new HttpError(400, error.message);
+    if (!msgs?.length) return { status: "ok", checked: 0, delivered: 0, undelivered: 0, phone_off: 0 };
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const minSent = new Date(Math.min(...msgs.map((m) => new Date(m.sent_at).getTime())) - 86400000);
+    let archive;
+    try {
+      archive = await provider.archive(day(minSent), day(new Date(Date.now() + 86400000)));
+    } catch (e) {
+      throw new HttpError(502, e instanceof Error ? e.message : "تعذّر جلب تقارير التسليم");
+    }
+    const byId = new Map(archive.map((a) => [a.msg_id, a]));
+    const counts = { delivered: 0, undelivered: 0, phone_off: 0 };
+    for (const m of msgs) {
+      const a = byId.get(String(m.provider_id));
+      if (!a || !a.dlr_status || a.dlr_status === "pending" || a.dlr_status === m.dlr_status) continue;
+      const patch: Record<string, unknown> = { dlr_status: a.dlr_status, dlr_at: new Date().toISOString() };
+      if (a.dlr_status === "delivered") { patch.status = "delivered"; counts.delivered++; }
+      else if (a.dlr_status === "undelivered") { patch.status = "failed"; patch.error = "لم تصل للجوال"; counts.undelivered++; }
+      else if (a.dlr_status === "phone_off") { patch.error = "الجوال مطفي (بتوصل لما ينفتح)"; counts.phone_off++; }
+      await this.#db.from("messages").update(patch).eq("id", m.id);
+    }
+    return { status: "ok", checked: msgs.length, ...counts };
+  }
+
   /** رسالة تجربة لرقم واحد (لمطوّر المنصة فقط). بدون رصيد بترجع -113 = المفتاح صحيح */
   async testSend(companyId?: string, phone?: string) {
     if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "لمطوّر المنصة فقط");
@@ -267,6 +315,7 @@ Deno.serve(async (req) => {
     if (body?.action === "balance") return json(200, await service.balance());
     if (body?.action === "send") return json(200, await service.send(body.message_ids));
     if (body?.action === "test") return json(200, await service.test(body.company_id));
+    if (body?.action === "dlr") return json(200, await service.dlr());
     if (body?.action === "test_send") return json(200, await service.testSend(body.company_id, body.phone));
     throw new HttpError(400, "إجراء غير معروف");
   } catch (e) {
