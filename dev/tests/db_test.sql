@@ -95,6 +95,15 @@ exception when others then assert sqlerrm like '%للمدير فقط%', sqlerrm;
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
 select record_payment(gen_random_uuid(), (select id from customers where name='ليلى'), 20, 'jawwal_pay', '', '', true)->>'balance' as layla_balance;
 select name, balance, pay_status, late_days, compliance from customer_overview order by account_no;
+-- صندوق الدورة: نقدي 30 (+ جوال باي 20 ما بينحسب بالكاش)، المعدود 25 → فرق -5
+select record_payment(gen_random_uuid(), (select id from customers where name='محمد'), 30, 'cash');
+do $$ declare r jsonb; begin
+  r := close_cashbox((select id from cycles where number=2), 25, 'ناقص 5');
+  assert (r->'closing'->>'expected_cash')::numeric = 30 and (r->'closing'->>'difference')::numeric = -5, r::text;
+  r := close_cashbox((select id from cycles where number=2), 30);   -- إعادة المطابقة بتستبدل
+  assert (r->'closing'->>'difference')::numeric = 0, r::text;
+  assert (select count(*) from cash_closings) = 1, 'one closing per cycle';
+end $$;
 select check_overdue() as overdue_flagged;
 select kind, title, body from notifications order by created_at;
 -- عزل الشركات

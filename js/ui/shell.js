@@ -37,6 +37,7 @@ export class Shell {
     if (s.isAdmin || s.can("customers") || s.can("payments")) items.push({ path: "/customers", label: "الزبائن", icon: "users", bottom: true });
     if (s.isAdmin) {
       items.push({ path: "/messages", label: "الرسائل", icon: "message", bottom: true });
+      items.push({ path: "/cashbox", label: "الصندوق", icon: "wallet" });
       items.push({ path: "/reports", label: "التقارير", icon: "chart" });
       items.push({ path: "/staff", label: "الموظفين", icon: "userPlus" });
       if (s.features.expenses) items.push({ path: "/expenses", label: "المصاريف", icon: "fuel" });

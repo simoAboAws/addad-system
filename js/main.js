@@ -21,6 +21,7 @@ import { OutboxView } from "./views/outbox.js";
 import { PlatformView } from "./views/platform.js";
 import { ExpensesView } from "./views/expenses.js";
 import { LossView } from "./views/loss.js";
+import { CashboxView } from "./views/cashbox.js";
 
 class App {
   root = document.getElementById("app");
@@ -136,6 +137,7 @@ class App {
       .add("/messages", show(MessagesView, "مركز الرسائل", admin))
       .add("/reports", show(ReportsView, "التقارير", () => s.isAdmin || s.can("export")))
       .add("/settings", show(SettingsView, "الإعدادات", admin))
+      .add("/cashbox", show(CashboxView, "صندوق الدورة", admin))
       .add("/staff", show(StaffView, "الموظفين", admin))
       .add("/notifications", show(NotificationsView, "الإشعارات", admin))
       .add("/expenses", show(ExpensesView, "المصاريف", () => s.isAdmin && s.features.expenses))

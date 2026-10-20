@@ -85,6 +85,7 @@ export class DashboardView {
           h("span", { class: "cycle-bar__kicker", text: { open: "الدورة الحالية", sent: "انبعتت الرسائل", closed: "مغلقة" }[cy.status] }),
           h("h2", { class: "cycle-bar__title", text: `دورة ${cy.number} – ${Fmt.dayDate(cy.scheduled_date)}` })),
         h("div", { class: "cycle-bar__actions" },
+          this.#isReadingDay(cy) && h("a", { class: "btn btn--ghost-light", href: "#/cashbox" }, icon("wallet", 18), h("span", { text: "صندوق الدورة" })),
           h("a", { class: "btn btn--amber", href: "#/messages" }, icon("send", 18), h("span", { text: "إرسال الرسائل" })),
           store.writable && h("button", { class: "btn btn--ghost-light", on: { click: () => this.#newCycle() } }, icon("plus", 18), h("span", { text: "دورة جديدة" })))),
       h("div", { class: "cycle-bar__stats" },
@@ -92,6 +93,13 @@ export class DashboardView {
         this.#progress("الرسائل المرسلة", `${st.messages_sent}`, st.readings_done ? Math.round((st.messages_sent / st.readings_done) * 100) : 0),
         this.#progress("التحصيل", st.collected_cycle === null ? "—" : `${collectedPct}%`, collectedPct)),
       st.offline && h("p", { class: "cycle-bar__note", text: "بدون نت: الأرقام من آخر مزامنة" }));
+  }
+
+  /** يوم القراءة: يوم الدورة المحدد، أو يوم القراءة المعتاد بالإعدادات */
+  #isReadingDay(cy) {
+    const today = Fmt.isoDate();
+    const wd = this.#app.store.state.settings?.reading_weekday ?? 4;
+    return cy.scheduled_date === today || new Date().getDay() === wd;
   }
 
   #progress(label, value, pct) {
