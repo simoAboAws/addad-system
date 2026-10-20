@@ -11,7 +11,6 @@ export class Shell {
   #bell;
   #navLinks = [];
   #view = null;
-  #fab;
   #banner;
 
   constructor(app) {
@@ -33,8 +32,9 @@ export class Shell {
     }
     const items = [];
     if (s.isAdmin) items.push({ path: "/", label: "الرئيسية", icon: "home", bottom: true });
-    items.push({ path: "/round", label: "القراءات", icon: "gauge", bottom: !s.isAdmin });
     if (s.isAdmin || s.can("customers") || s.can("payments")) items.push({ path: "/customers", label: "الزبائن", icon: "users", bottom: true });
+    // زر القراءة بنص الشريط السفلي (بدل الزر العائم)
+    items.push({ path: "/round", label: "قراءة", sideLabel: "القراءات", icon: "gauge", bottom: true, accent: true });
     if (s.isAdmin) {
       items.push({ path: "/messages", label: "الرسائل", icon: "message", bottom: true });
       items.push({ path: "/cashbox", label: "الصندوق", icon: "wallet" });
@@ -55,8 +55,10 @@ export class Shell {
     const s = this.#app.store;
     const items = this.navItems();
     const navLink = (it, cls) => {
-      const a = h("a", { class: `${cls}__link ${it.mobileOnly ? "mobile-only" : ""}`, href: "#" + it.path, attrs: { "data-path": it.path } },
-        icon(it.icon, 22), h("span", { class: `${cls}__label`, text: it.label }));
+      const label = cls === "sidebar" ? it.sideLabel ?? it.label : it.label;
+      const a = h("a", { class: `${cls}__link ${it.mobileOnly ? "mobile-only" : ""} ${it.accent && cls === "bottombar" ? "bottombar__link--accent" : ""}`, href: "#" + it.path, attrs: { "data-path": it.path } },
+        cls === "bottombar" && it.accent ? h("span", { class: "bottombar__bubble" }, icon(it.icon, 24)) : icon(it.icon, 22),
+        h("span", { class: `${cls}__label`, text: label }));
       this.#navLinks.push(a);
       return a;
     };
@@ -93,12 +95,9 @@ export class Shell {
 
     this.#banner = h("div", { class: "banner", hidden: true });
     this.#main = h("main", { class: "main", attrs: { id: "main" } });
-    this.#fab = (s.isAdmin || s.can("readings")) && !s.isPlatform
-      ? h("a", { class: "fab", href: "#/round" }, icon("plus", 24), h("span", { text: "قراءة" }))
-      : null;
 
-    this.#el = h("div", { class: `shell ${bottomItems.length >= 5 ? "shell--fab-center" : ""}` },
-      sidebar, h("div", { class: "shell__content" }, topbar, this.#banner, this.#main), bottom, this.#fab);
+    this.#el = h("div", { class: "shell" },
+      sidebar, h("div", { class: "shell__content" }, topbar, this.#banner, this.#main), bottom);
     this.#refreshChrome();
     this.#refreshSync();
   }
@@ -113,7 +112,6 @@ export class Shell {
       const p = a.dataset.path;
       a.classList.toggle("is-active", p === "/" ? path === "/" : path.startsWith(p) || (p === "/customers" && path.startsWith("/customer/")));
     }
-    this.#fab?.classList.toggle("is-hidden", path.startsWith("/round"));
     this.#main.scrollTop = 0;
     window.scrollTo(0, 0);
     mount(this.#main, view.element ?? view.render());

@@ -6,6 +6,9 @@ import { NumPad, Modal, Toast, toggle, emptyState, badge } from "../ui/component
 import { openEditReading } from "./actions.js";
 import { smartFilter } from "./customers.js";
 
+// أكثر من هيك بدورة وحدة لزبون ما إله سجل = غالباً خطأ إدخال
+const HUGE_KWH = 1000;
+
 export class RoundView {
   #app;
   #el;
@@ -95,9 +98,10 @@ export class RoundView {
           already && badge("انقرا ✓", "ok"),
           c._pending && badge("بانتظار المزامنة", "warn"))),
       h("div", { class: "round__prev" },
-        h("span", { class: "muted", text: "القراءة السابقة" }),
+        h("span", { class: "muted", text: "القراءة السابقة للعداد" }),
         h("strong", { class: "round__prev-value", text: Fmt.num(c.prev_value) }),
         h("span", { class: "muted", text: prevDate })),
+      !already && h("label", { class: "round__label", text: "اكتب القراءة الحالية الظاهرة على العداد" }),
       this.#display, this.#bill, this.#warn);
 
     const nav = h("div", { class: "round__nav" },
@@ -129,9 +133,7 @@ export class RoundView {
       return;
     }
     const raw = this.#pad.value;
-    mount(this.#display,
-      h("span", { class: `round__value ${raw ? "" : "is-empty"}`, text: raw || "0" }),
-      h("span", { class: "round__unit", text: "kWh" }));
+    mount(this.#display, h("span", { class: `round__value ${raw ? "" : "is-empty"}`, text: raw || "—" }));
     mount(this.#bill);
     mount(this.#warn);
     if (!raw || raw === ".") return;
@@ -144,12 +146,14 @@ export class RoundView {
       subscriptionFee: Number(s.subscription_fee), minRatio: Number(s.min_ratio),
     });
     if (!lower || this.#meterChange) {
+      // الحساب قدّامه: الحالية − السابقة = الاستهلاك، × سعر الكيلو = المبلغ
+      // ⁦…⁩ = عزل من اليسار لليمين عشان المعادلة ما تنقلب بالعربي
+      const eq = this.#meterChange ? `\u2066${Fmt.num(b.consumption)}\u2069 كيلو (عداد جديد)` : `\u2066${Fmt.num(value)} − ${Fmt.num(prev)} = ${Fmt.num(b.consumption)}\u2069 كيلو`;
       mount(this.#bill,
-        h("div", { class: "bill-line" },
-          h("span", {}, "الاستهلاك ", h("strong", { text: Fmt.num(b.consumption) }), ` كيلو × ${Fmt.num(Billing.priceFor(c, s))} ₪`),
-          h("span", { text: Fmt.money(b.actual) })),
-        b.minApplied && h("div", { class: "bill-line bill-line--min" }, h("span", { text: "الحد الأدنى" }), h("span", { text: Fmt.money(b.min) })),
-        h("div", { class: "bill-line bill-line--total" }, h("span", { text: "الفاتورة" }), h("strong", { text: Fmt.money(b.final) })));
+        h("div", { class: "bill-line" }, h("span", { text: "الاستهلاك" }), h("strong", { text: eq })),
+        h("div", { class: "bill-line" }, h("span", { text: `سعر الكيلو ${Fmt.num(Billing.priceFor(c, s))} ₪` }), h("span", { text: Fmt.money(b.actual) })),
+        b.minApplied && h("div", { class: "bill-line bill-line--min" }, h("span", { text: "الحد الأدنى للدورة" }), h("span", { text: Fmt.money(b.min) })),
+        h("div", { class: "bill-line bill-line--total" }, h("span", { text: "المطلوب من الزبون" }), h("strong", { text: Fmt.money(b.final) })));
     }
     if (lower) {
       const t = toggle("meter_change", this.#meterChange, "تبديل عداد / تصحيح");
@@ -162,10 +166,21 @@ export class RoundView {
         this.#warn.append(reason);
       }
     }
+    const odd = !lower && this.#oddConsumption(c, b.consumption);
+    if (odd) this.#warn.append(h("div", { class: "alert alert--warn", text: `⚠️ ${odd}` }));
+  }
+
+  /** استهلاك غريب: أكثر من X أضعاف المعدّل، أو رقم كبير جداً لزبون بدون سجل */
+  #oddConsumption(c, consumption) {
+    const s = this.#app.store.state.settings;
     const avg = Number(c.avg_consumption);
-    if (avg > 0 && b.consumption > avg * Number(s.abnormal_factor ?? 3) && !lower) {
-      this.#warn.append(h("div", { class: "alert alert--warn", text: `⚠️ استهلاك غريب: أكثر من ${Fmt.num(s.abnormal_factor)} أضعاف المعدّل (${Fmt.num(Math.round(avg * 10) / 10)}). تأكد من الرقم.` }));
+    if (avg > 0 && consumption > avg * Number(s.abnormal_factor ?? 3)) {
+      return `استهلاك غريب: ${Fmt.num(consumption)} كيلو، أكثر من ${Fmt.num(s.abnormal_factor)} أضعاف المعدّل (${Fmt.num(Math.round(avg * 10) / 10)}). تأكد من الرقم.`;
     }
+    if (!(avg > 0) && consumption > HUGE_KWH) {
+      return `استهلاك كبير جداً: ${Fmt.num(consumption)} كيلو. تأكد إنك كتبت الرقم الظاهر على العداد، وإن القراءة السابقة صحيحة.`;
+    }
+    return null;
   }
 
   async #save() {
@@ -180,9 +195,9 @@ export class RoundView {
     if (this.#meterChange && !this.#reason.trim()) { Toast.error("اكتب سبب التبديل / التصحيح"); return; }
     const s = store.state.settings;
     const b = Billing.preview({ value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s), subscriptionFee: Number(s.subscription_fee), minRatio: Number(s.min_ratio) });
-    const avg = Number(c.avg_consumption);
-    if (avg > 0 && b.consumption > avg * Number(s.abnormal_factor ?? 3) && !this.#meterChange) {
-      const ok = await Modal.confirm({ title: "استهلاك غريب", text: `الاستهلاك ${Fmt.num(b.consumption)} كيلو، والمعدّل ${Fmt.num(Math.round(avg * 10) / 10)}. متأكد من القراءة ${Fmt.num(value)}؟`, confirmText: "متأكد، احفظ" });
+    const odd = !this.#meterChange && this.#oddConsumption(c, b.consumption);
+    if (odd) {
+      const ok = await Modal.confirm({ title: "تأكد من القراءة", text: `${odd} القراءة الحالية: ${Fmt.num(value)}، المطلوب ${Fmt.money(b.final)}.`, confirmText: "متأكد، احفظ" });
       if (!ok) return;
     }
     const id = uuid();

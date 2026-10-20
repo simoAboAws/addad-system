@@ -239,7 +239,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .banner { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
 .banner--danger { background: var(--danger-bg); color: var(--danger-fg); }
 .banner--warn { background: var(--warn-bg); color: var(--warn-fg); }
-.main { padding: 16px 16px calc(var(--bottombar-h) + 88px + var(--safe-b)); max-width: 1400px; margin: 0 auto; }
+.main { padding: 16px 16px calc(var(--bottombar-h) + 24px + var(--safe-b)); max-width: 1400px; margin: 0 auto; }
 .page { display: grid; gap: 16px; min-width: 0; }
 .page > *, .page--split > *, .list-pane, .detail-pane, .round__layout > * { min-width: 0; }
 .main { overflow-x: clip; }
@@ -254,13 +254,11 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 :root[data-theme="dark"] .bottombar__link.is-active { color: var(--amber); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .bottombar__link.is-active { color: var(--amber); } }
 .bottombar__link.is-active .icon { stroke-width: 2.4; }
-.fab {
-  position: fixed; z-index: 31; left: 16px; bottom: calc(var(--bottombar-h) + 16px + var(--safe-b));
-  display: inline-flex; align-items: center; gap: 6px; height: 56px; padding: 0 20px; border-radius: 99px;
-  background: var(--amber); color: var(--navy); font-weight: 700; font-size: 16px; box-shadow: 0 8px 24px rgba(255, 176, 32, .45);
-  transition: transform .2s, opacity .2s;
-}
-.fab.is-hidden { transform: scale(.6); opacity: 0; pointer-events: none; }
+/* زر «قراءة» بنص الشريط */
+.bottombar__link--accent { color: var(--text); }
+.bottombar__bubble { display: grid; place-items: center; width: 52px; height: 52px; margin-top: -22px; border-radius: 50%; background: var(--amber); color: var(--navy); box-shadow: 0 6px 16px rgba(255, 176, 32, .45); border: 4px solid var(--surface); }
+.bottombar__link--accent.is-active .bottombar__bubble { background: var(--navy); color: var(--amber); }
+.round__label { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: -4px; }
 .mobile-only { display: grid; }
 
 /* آيباد: شريط جانبي ضيق */
@@ -283,7 +281,6 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
   .sidebar__user { display: grid; justify-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .08); }
   .sidebar__user .icon-btn { color: #C9D4E5; }
   .main { padding: 24px 24px 40px; }
-  .fab { bottom: 24px; left: 24px; }
   .topbar { padding: 14px 24px; background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border); }
   .topbar .icon-btn { color: var(--text-2); }
   .topbar .icon-btn:hover { background: var(--surface-2); }
@@ -648,7 +645,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .settings .card .callout { margin-top: 14px; }
 
 @media print {
-  .sidebar, .bottombar, .fab, .topbar, .toasts { display: none !important; }
+  .sidebar, .bottombar, .topbar, .toasts { display: none !important; }
   .main { padding: 0; }
 }
 

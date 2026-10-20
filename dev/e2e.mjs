@@ -87,7 +87,7 @@ await p.waitForSelector(".cycle-bar__title");
 await shot(p, "dashboard-cycle1");
 
 // جولة القراءات
-await p.click(".fab");
+await p.click('.bottombar a[data-path="/round"]');
 await p.waitForSelector(".numpad");
 await typeOnPad(p, "1430.5");
 await shot(p, "round-typing");
