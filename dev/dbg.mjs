@@ -1,0 +1,16 @@
+import { chromium, devices } from "playwright";
+const b = await chromium.launch({ executablePath: process.env.CHROMIUM });
+const ctx = await b.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+const p = await ctx.newPage();
+p.on("pageerror", (e) => console.log("pageerror", e.message, e.stack));
+p.on("console", (m) => m.type() === "error" && !/WebSocket/.test(m.text()) && console.log("console", m.text()));
+await p.goto("http://localhost:8080/");
+await p.fill('input[name="username"]', "ahmad"); await p.fill('input[name="password"]', "ahmad1234");
+await p.click('button[type="submit"]'); await p.waitForSelector(".shell");
+await p.goto("http://localhost:8080/#/customers"); await p.waitForTimeout(800);
+console.log("1:", (await p.locator("#app").innerHTML()).length);
+await p.click("text=زبون جديد"); await p.waitForTimeout(300); await p.click(".modal >> text=إلغاء"); await p.waitForTimeout(400);
+await p.goto("http://localhost:8080/#/customers"); await p.waitForTimeout(800);
+console.log("2:", (await p.locator("#app").innerHTML()).length);
+await p.screenshot({ path: "out/dbg.png" });
+await b.close();

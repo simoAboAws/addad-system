@@ -1,0 +1,1244 @@
+-- ============================================================
+--  منصة «عدّاد» — مخطط قاعدة البيانات الكامل
+--  آمن لإعادة التشغيل: شغّله كامل من SQL Editor بأي وقت.
+-- ============================================================
+
+create extension if not exists pgcrypto with schema extensions;
+
+-- ------------------------------------------------------------
+-- 1) الجداول
+-- ------------------------------------------------------------
+
+create table if not exists public.companies (
+  id               uuid primary key default gen_random_uuid(),
+  name             text not null,
+  plan_name        text not null default 'أساسية',
+  max_customers    int  not null default 150 check (max_customers >= 0),
+  max_staff        int  not null default 3   check (max_staff >= 0),
+  subscription     text not null default 'monthly' check (subscription in ('trial','monthly','yearly','lifetime')),
+  expires_at       date,
+  status           text not null default 'active' check (status in ('active','suspended')),
+  phone            text,
+  notes            text,
+  created_at       timestamptz not null default now()
+);
+
+-- مفتاح tweetsms: كتابة فقط. ولا دور عام إله صلاحية عليه.
+create table if not exists public.company_secrets (
+  company_id   uuid primary key references public.companies(id) on delete cascade,
+  sms_api_key  text,
+  sms_sender   text,
+  updated_at   timestamptz not null default now()
+);
+
+create table if not exists public.profiles (
+  id          uuid primary key references auth.users(id) on delete cascade,
+  company_id  uuid references public.companies(id) on delete cascade,
+  username    text not null unique,
+  full_name   text not null default '',
+  role        text not null default 'staff' check (role in ('platform_admin','company_admin','staff')),
+  permissions jsonb not null default '{"readings":true,"payments":false,"customers":false,"export":false}',
+  active      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.company_settings (
+  company_id        uuid primary key references public.companies(id) on delete cascade,
+  price_general     numeric(10,3) not null default 1.0,
+  price_special     numeric(10,3) not null default 1.0,
+  subscription_fee  numeric(10,2) not null default 35,
+  min_ratio         numeric(5,4)  not null default 0.70 check (min_ratio between 0 and 1),
+  new_sub_fee       numeric(10,2) not null default 50,
+  transfer_number   text not null default '',
+  transfer_label    text not null default 'جوال باي/بال باي',
+  sms_template      text not null default E'دورة {رقم_الدورة} | فاتورتك {الفاتورة}ش\nالقراءة الحالية {القراءة_الحالية} (السابقة {القراءة_السابقة})\nدين سابق {الدين_السابق}ش | المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي',
+  reminder_template text not null default E'تذكير: المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي',
+  receipt_template  text not null default E'وصلتنا دفعتك {المبلغ}ش، شكراً لك\nالمتبقي عليك {المتبقي}ش',
+  receipt_sms       boolean not null default false,
+  reading_weekday   int not null default 4 check (reading_weekday between 0 and 6),
+  grace_hours       int not null default 48 check (grace_hours > 0),
+  abnormal_factor   numeric(5,2) not null default 3,
+  features          jsonb not null default '{"loss":false,"expenses":false}',
+  updated_at        timestamptz not null default now()
+);
+
+create table if not exists public.price_history (
+  id               uuid primary key default gen_random_uuid(),
+  company_id       uuid not null references public.companies(id) on delete cascade,
+  price_general    numeric(10,3) not null,
+  price_special    numeric(10,3) not null,
+  subscription_fee numeric(10,2) not null,
+  min_ratio        numeric(5,4)  not null,
+  effective_from   timestamptz not null default now(),
+  created_by       uuid
+);
+create index if not exists price_history_company_idx on public.price_history(company_id, effective_from desc);
+
+create table if not exists public.customers (
+  id               uuid primary key default gen_random_uuid(),
+  company_id       uuid not null references public.companies(id) on delete cascade,
+  account_no       int  not null,
+  name             text not null,
+  phone            text not null default '',
+  meter_no         text not null default '',
+  address          text not null default '',
+  is_special       boolean not null default false,
+  status           text not null default 'active' check (status in ('active','disconnected','archived')),
+  route_order      int  not null default 0,
+  initial_reading  numeric(14,3) not null default 0,
+  notes            text not null default '',
+  created_by       uuid,
+  created_at       timestamptz not null default now(),
+  unique (company_id, account_no)
+);
+create index if not exists customers_company_idx on public.customers(company_id);
+
+create table if not exists public.cycles (
+  id             uuid primary key default gen_random_uuid(),
+  company_id     uuid not null references public.companies(id) on delete cascade,
+  number         int  not null,
+  scheduled_date date not null,
+  status         text not null default 'open' check (status in ('open','sent','closed')),
+  opened_at      timestamptz not null default now(),
+  sent_at        timestamptz,
+  closed_at      timestamptz,
+  opened_by      uuid,
+  unique (company_id, number)
+);
+
+create table if not exists public.readings (
+  id               uuid primary key default gen_random_uuid(),
+  company_id       uuid not null references public.companies(id) on delete cascade,
+  customer_id      uuid not null references public.customers(id) on delete cascade,
+  cycle_id         uuid not null references public.cycles(id) on delete cascade,
+  value            numeric(14,3) not null check (value >= 0),
+  previous_value   numeric(14,3) not null,
+  consumption      numeric(14,3) not null,
+  price            numeric(10,3) not null,
+  actual_amount    numeric(14,4) not null,
+  min_amount       numeric(14,4) not null,
+  final_amount     numeric(12,2) not null,
+  min_applied      boolean not null,
+  meter_change     boolean not null default false,
+  change_reason    text,
+  abnormal         boolean not null default false,
+  edited           boolean not null default false,
+  entered_by       uuid,
+  client_uuid      uuid unique,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (customer_id, cycle_id)
+);
+create index if not exists readings_company_cycle_idx on public.readings(company_id, cycle_id);
+
+create table if not exists public.reading_edits (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  reading_id  uuid not null references public.readings(id) on delete cascade,
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  old_value   numeric(14,3) not null,
+  new_value   numeric(14,3) not null,
+  old_final   numeric(12,2) not null,
+  new_final   numeric(12,2) not null,
+  reason      text not null,
+  edited_by   uuid,
+  created_at  timestamptz not null default now()
+);
+
+-- دفتر الحساب: موجب = على الزبون، سالب = له.
+create table if not exists public.ledger (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  kind        text not null check (kind in ('invoice','payment','new_sub_fee','adjustment','opening_balance','reversal')),
+  amount      numeric(12,2) not null,
+  cycle_id    uuid references public.cycles(id),
+  ref_id      uuid,
+  note        text not null default '',
+  created_by  uuid,
+  created_at  timestamptz not null default now()
+);
+create index if not exists ledger_customer_idx on public.ledger(customer_id, created_at);
+create index if not exists ledger_company_idx on public.ledger(company_id, created_at);
+
+create table if not exists public.payments (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  amount      numeric(12,2) not null check (amount > 0),
+  method      text not null check (method in ('cash','jawwal_pay','palpay')),
+  reference   text not null default '',
+  note        text not null default '',
+  reversed    boolean not null default false,
+  client_uuid uuid unique,
+  created_by  uuid,
+  created_at  timestamptz not null default now()
+);
+create index if not exists payments_company_idx on public.payments(company_id, created_at);
+
+create table if not exists public.messages (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  customer_id uuid references public.customers(id) on delete cascade,
+  cycle_id    uuid references public.cycles(id) on delete cascade,
+  kind        text not null check (kind in ('reading','reminder','broadcast','receipt')),
+  phone       text not null,
+  body        text not null,
+  parts       int  not null default 1,
+  status      text not null default 'pending' check (status in ('pending','sending','sent','delivered','failed')),
+  provider_id text,
+  error       text,
+  attempts    int not null default 0,
+  overdue_notified boolean not null default false,
+  created_by  uuid,
+  created_at  timestamptz not null default now(),
+  sent_at     timestamptz
+);
+create unique index if not exists messages_one_reading_per_cycle
+  on public.messages(cycle_id, customer_id) where kind = 'reading';
+create index if not exists messages_company_idx on public.messages(company_id, created_at desc);
+
+create table if not exists public.disconnections (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  customer_id uuid not null references public.customers(id) on delete cascade,
+  action      text not null check (action in ('disconnect','reconnect')),
+  note        text not null default '',
+  created_by  uuid,
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.audit_log (
+  id          bigserial primary key,
+  company_id  uuid,
+  actor       uuid,
+  action      text not null,
+  entity      text not null,
+  entity_id   text,
+  before      jsonb,
+  after       jsonb,
+  created_at  timestamptz not null default now()
+);
+create index if not exists audit_company_idx on public.audit_log(company_id, created_at desc);
+
+create table if not exists public.notifications (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  kind        text not null,
+  title       text not null,
+  body        text not null default '',
+  data        jsonb not null default '{}',
+  dedupe_key  text,
+  read_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists notifications_dedupe on public.notifications(company_id, dedupe_key);
+create index if not exists notifications_company_idx on public.notifications(company_id, created_at desc);
+
+-- الميزات المخفية
+create table if not exists public.expenses (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  category    text not null check (category in ('diesel','oil','maintenance','salaries','other')),
+  amount      numeric(12,2) not null check (amount > 0),
+  spent_on    date not null default current_date,
+  note        text not null default '',
+  created_by  uuid default auth.uid(),
+  created_at  timestamptz not null default now()
+);
+
+create table if not exists public.main_meter_readings (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  cycle_id    uuid not null references public.cycles(id) on delete cascade,
+  value       numeric(14,3) not null check (value >= 0),
+  created_by  uuid default auth.uid(),
+  created_at  timestamptz not null default now(),
+  unique (cycle_id)
+);
+
+-- ------------------------------------------------------------
+-- 2) دوال الهوية والصلاحيات
+-- ------------------------------------------------------------
+
+create or replace function public.my_company() returns uuid
+language sql stable security definer set search_path = public as $$
+  select company_id from profiles where id = auth.uid() and active
+$$;
+
+create or replace function public.is_platform_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and role = 'platform_admin' and active)
+$$;
+
+create or replace function public.is_company_admin(cid uuid default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles
+    where id = auth.uid() and role = 'company_admin' and active
+      and company_id = coalesce(cid, company_id))
+$$;
+
+create or replace function public.has_perm(p text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles
+    where id = auth.uid() and active and company_id is not null
+      and (role = 'company_admin' or coalesce((permissions ->> p)::boolean, false)))
+$$;
+
+create or replace function public.is_member(cid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and active and company_id = cid)
+$$;
+
+-- الشركة بتقدر تضيف بيانات؟ (فعّالة واشتراكها مش منتهي)
+create or replace function public.company_writable(cid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from companies
+    where id = cid and status = 'active' and (expires_at is null or expires_at >= current_date))
+$$;
+
+-- رمي خطأ بنص عربي + كود للمتصفح (hint)
+create or replace function public.fail(msg text, code text) returns void
+language plpgsql as $$
+begin
+  raise exception using message = msg, errcode = 'P0001', hint = code;
+end $$;
+
+-- تحقق موحّد: عضو فعّال + صلاحية + شركة قابلة للكتابة. بيرجع company_id
+create or replace function public.require_perm(p text) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare cid uuid;
+begin
+  cid := my_company();
+  if cid is null then perform fail('الحساب غير مرتبط بشركة', 'no_company'); end if;
+  if p = 'admin' then
+    if not is_company_admin(cid) then perform fail('هذه العملية للمدير فقط', 'forbidden'); end if;
+  elsif p is not null and not has_perm(p) then
+    perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden');
+  end if;
+  if not company_writable(cid) then
+    perform fail('انتهى اشتراك الشركة: النظام للقراءة فقط. تواصل مع مطوّر المنصة', 'expired');
+  end if;
+  return cid;
+end $$;
+
+-- ------------------------------------------------------------
+-- 3) المحاسب الآلي
+-- ------------------------------------------------------------
+
+-- التقريب لأقرب شيكل: 0.50 بالزبط بينزل (round half down)
+create or replace function public.round_half_down(x numeric) returns numeric
+language sql immutable as $$ select ceil(x - 0.5) $$;
+
+-- حساب الفاتورة. بيرجع: actual, min_amount, final, min_applied
+create or replace function public.calc_bill(p_consumption numeric, p_price numeric, p_sub_fee numeric, p_ratio numeric)
+returns table(actual numeric, min_amount numeric, final numeric, min_applied boolean)
+language sql immutable as $$
+  select a, m, round_half_down(greatest(a, m)), m > a
+  from (select p_consumption * p_price as a, p_sub_fee * p_ratio as m) s
+$$;
+
+-- الأسعار السارية بلحظة معيّنة
+create or replace function public.price_at(cid uuid, at timestamptz default now())
+returns public.price_history
+language sql stable security definer set search_path = public as $$
+  select * from price_history where company_id = cid and effective_from <= at
+  order by effective_from desc limit 1
+$$;
+
+create or replace function public.customer_balance(cust uuid) returns numeric
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(amount), 0) from ledger where customer_id = cust
+$$;
+
+-- عدد أجزاء SMS (نفس منطق المتصفح)
+create or replace function public.sms_parts(body text) returns int
+language sql immutable as $$
+  select case
+    when body ~ '[^\n\r -~£¥èéùìòÇØøÅå_ÆæßÉ¤¡ÄÖÑÜ§¿äöñüà@$]' then
+      case when char_length(body) <= 70 then 1 else ceil(char_length(body) / 67.0)::int end
+    else
+      case when char_length(body) <= 160 then 1 else ceil(char_length(body) / 153.0)::int end
+  end
+$$;
+
+-- رقم بدون أصفار زايدة: 1430.500 → 1430.5
+create or replace function public.fmt_num(x numeric) returns text
+language sql immutable as $$ select trim_scale(round(x, 3))::text $$;
+
+-- تعبئة القالب. سطر فيه {الدين_السابق} بينحذف إذا ما في دين.
+create or replace function public.render_template(tpl text, vars jsonb) returns text
+language plpgsql immutable as $$
+declare
+  line text; out_lines text[] := '{}'; k text; v text;
+begin
+  foreach line in array string_to_array(replace(tpl, E'\r', ''), E'\n') loop
+    if position('{الدين_السابق}' in line) > 0 and coalesce((vars ->> 'الدين_السابق')::numeric, 0) = 0 then
+      continue;
+    end if;
+    for k, v in select key, value from jsonb_each_text(vars) loop
+      line := replace(line, '{' || k || '}', coalesce(v, ''));
+    end loop;
+    out_lines := out_lines || line;
+  end loop;
+  return array_to_string(out_lines, E'\n');
+end $$;
+
+-- نص رسالة القراءة لزبون بدورة
+create or replace function public.render_reading_message(p_reading uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare r readings; cy cycles; s company_settings; bal numeric;
+begin
+  select * into r from readings where id = p_reading;
+  select * into cy from cycles where id = r.cycle_id;
+  select * into s from company_settings where company_id = r.company_id;
+  bal := customer_balance(r.customer_id);
+  return render_template(s.sms_template, jsonb_build_object(
+    'رقم_الدورة', cy.number,
+    'الفاتورة', fmt_num(r.final_amount),
+    'القراءة_الحالية', fmt_num(r.value),
+    'القراءة_السابقة', fmt_num(r.previous_value),
+    'الدين_السابق', fmt_num(bal - r.final_amount),
+    'المجموع', fmt_num(greatest(bal, 0)),
+    'رقم_التحويل', s.transfer_number));
+end $$;
+
+-- ------------------------------------------------------------
+-- 4) الإشعارات وسجل التدقيق
+-- ------------------------------------------------------------
+
+create or replace function public.notify(cid uuid, p_kind text, p_title text, p_body text,
+  p_data jsonb default '{}', p_key text default null) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_key is null then
+    insert into notifications(company_id, kind, title, body, data) values (cid, p_kind, p_title, p_body, p_data);
+  else
+    insert into notifications(company_id, kind, title, body, data, dedupe_key)
+    values (cid, p_kind, p_title, p_body, p_data, p_key)
+    on conflict (company_id, dedupe_key) do update
+      set title = excluded.title, body = excluded.body, data = excluded.data,
+          created_at = now(), read_at = null;
+  end if;
+end $$;
+
+create or replace function public.audit_row() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  b jsonb := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) end;
+  a jsonb := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) end;
+  cid uuid;
+begin
+  if tg_table_name = 'companies' then cid := coalesce(new.id, old.id);
+  else cid := coalesce((a ->> 'company_id')::uuid, (b ->> 'company_id')::uuid); end if;
+  if tg_op = 'UPDATE' and b = a then return new; end if;
+  insert into audit_log(company_id, actor, action, entity, entity_id, before, after)
+  values (cid, auth.uid(), lower(tg_op), tg_table_name,
+          coalesce(a ->> 'id', b ->> 'id', a ->> 'company_id'), b, a);
+  return coalesce(new, old);
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['companies','profiles','company_settings','customers','cycles','readings',
+                           'payments','disconnections','expenses','main_meter_readings'] loop
+    execute format('drop trigger if exists trg_audit on public.%I', t);
+    execute format('create trigger trg_audit after insert or update or delete on public.%I
+                    for each row execute function public.audit_row()', t);
+  end loop;
+end $$;
+
+-- الدفتر ثابت: ممنوع تعديل أو حذف
+create or replace function public.ledger_immutable() returns trigger
+language plpgsql as $$
+begin
+  raise exception using message = 'قيود الدفتر ثابتة: التصحيح بقيد عكسي فقط', errcode = 'P0001', hint = 'ledger_immutable';
+end $$;
+drop trigger if exists trg_ledger_immutable on public.ledger;
+create trigger trg_ledger_immutable before update or delete on public.ledger
+  for each row execute function public.ledger_immutable();
+-- (حذف الشركة كاملة بيحذف دفترها عبر cascade، ولهيك ما منمنع truncate)
+
+-- حدود الباقة داخل القاعدة
+create or replace function public.enforce_customer_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare lim int; cnt int;
+begin
+  select max_customers into lim from companies where id = new.company_id;
+  select count(*) into cnt from customers where company_id = new.company_id and status <> 'archived';
+  if cnt >= lim then
+    perform fail(format('وصلت للحد الأقصى من المشتركين بباقتك (%s). تواصل مع مطوّر المنصة للترقية', lim), 'customer_limit');
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_customer_limit on public.customers;
+create trigger trg_customer_limit before insert on public.customers
+  for each row execute function public.enforce_customer_limit();
+
+create or replace function public.enforce_staff_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare lim int; cnt int;
+begin
+  if new.role <> 'staff' or not new.active then return new; end if;
+  if tg_op = 'UPDATE' and old.active and old.role = 'staff' then return new; end if;
+  select max_staff into lim from companies where id = new.company_id;
+  select count(*) into cnt from profiles where company_id = new.company_id and role = 'staff' and active and id <> new.id;
+  if cnt >= lim then
+    perform fail(format('وصلت للحد الأقصى من الموظفين بباقتك (%s)', lim), 'staff_limit');
+  end if;
+  return new;
+end $$;
+drop trigger if exists trg_staff_limit on public.profiles;
+create trigger trg_staff_limit before insert or update on public.profiles
+  for each row execute function public.enforce_staff_limit();
+
+-- إعدادات الشركة الجديدة + أول سعر بالسجل التاريخي
+create or replace function public.company_defaults() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into company_settings(company_id) values (new.id) on conflict do nothing;
+  insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, effective_from)
+  select new.id, price_general, price_special, subscription_fee, min_ratio, '2000-01-01'
+  from company_settings where company_id = new.id
+  and not exists (select 1 from price_history where company_id = new.id);
+  return new;
+end $$;
+drop trigger if exists trg_company_defaults on public.companies;
+create trigger trg_company_defaults after insert on public.companies
+  for each row execute function public.company_defaults();
+
+-- ------------------------------------------------------------
+-- 5) العرض الموحّد للزبائن (بيحترم RLS)
+-- ------------------------------------------------------------
+
+drop view if exists public.customer_overview;
+create view public.customer_overview with (security_invoker = true) as
+with cur as (
+  select distinct on (company_id) company_id, id as cycle_id, number, status
+  from cycles order by company_id, number desc
+)
+select
+  c.*,
+  coalesce(b.balance, 0)                               as balance,
+  lr.value                                             as last_value,
+  lr.created_at                                        as last_read_at,
+  lr.cycle_number                                      as last_cycle_number,
+  cur.cycle_id                                         as current_cycle_id,
+  (cr.id is not null)                                  as read_this_cycle,
+  cr.id                                                as current_reading_id,
+  cr.value                                             as current_value,
+  cr.final_amount                                      as current_invoice,
+  coalesce(pv.value, c.initial_reading)                as prev_value,
+  pv.created_at                                        as prev_read_at,
+  exists (select 1 from messages mm where mm.customer_id = c.id and mm.cycle_id = cur.cycle_id
+          and mm.kind = 'reading' and mm.status in ('sending','sent','delivered')) as current_locked,
+  m.sent_at                                            as invoice_sent_at,
+  coalesce(pp.paid_since, 0)                           as paid_since_invoice,
+  case
+    when coalesce(b.balance, 0) <= 0 then 'paid'
+    when m.sent_at is not null and m.sent_at < now() - make_interval(hours => s.grace_hours) then 'late'
+    when coalesce(pp.paid_since, 0) > 0 then 'partial'
+    else 'due'
+  end                                                  as pay_status,
+  case when m.sent_at is not null and coalesce(b.balance,0) > 0
+       then greatest(0, extract(day from now() - m.sent_at - make_interval(hours => s.grace_hours))::int) end
+                                                       as late_days,
+  (c.created_at > now() - interval '30 days')          as is_new,
+  av.avg_consumption,
+  cp.score                                             as compliance
+from customers c
+join company_settings s on s.company_id = c.company_id
+left join cur on cur.company_id = c.company_id
+left join lateral (select sum(amount) as balance from ledger l where l.customer_id = c.id) b on true
+left join lateral (
+  select r.value, r.created_at, cy.number as cycle_number from readings r join cycles cy on cy.id = r.cycle_id
+  where r.customer_id = c.id order by cy.number desc limit 1) lr on true
+left join lateral (select id, value, final_amount from readings r where r.customer_id = c.id and r.cycle_id = cur.cycle_id) cr on true
+left join lateral (
+  select r.value, r.created_at from readings r join cycles cy on cy.id = r.cycle_id
+  where r.customer_id = c.id and cy.number < cur.number order by cy.number desc limit 1) pv on true
+left join lateral (
+  select sent_at from messages ms where ms.customer_id = c.id and ms.kind = 'reading' and ms.sent_at is not null
+  order by ms.sent_at desc limit 1) m on true
+left join lateral (
+  select sum(p.amount) as paid_since from payments p
+  where p.customer_id = c.id and not p.reversed
+    and p.created_at >= coalesce((select max(created_at) from ledger l where l.customer_id = c.id and l.kind = 'invoice'), c.created_at)) pp on true
+left join lateral (
+  select avg(consumption) as avg_consumption from (
+    select consumption from readings r where r.customer_id = c.id order by created_at desc limit 4) x) av on true
+left join lateral (
+  select case when count(*) = 0 then null
+              when avg(ok::int) >= 0.8 then 'good'
+              when avg(ok::int) >= 0.5 then 'medium' else 'bad' end as score
+  from (
+    select exists (select 1 from payments p where p.customer_id = c.id and not p.reversed
+                   and p.created_at between ms.sent_at - interval '7 days' and ms.sent_at + make_interval(hours => s.grace_hours)) as ok
+    from messages ms where ms.customer_id = c.id and ms.kind = 'reading' and ms.sent_at is not null
+      and ms.sent_at < now() - make_interval(hours => s.grace_hours)
+    order by ms.sent_at desc limit 6) h) cp on true;
+
+-- ------------------------------------------------------------
+-- 6) دوال العمليات (RPC)
+-- ------------------------------------------------------------
+
+-- القراءة السابقة للزبون قبل دورة معيّنة
+create or replace function public.previous_reading(cust uuid, before_cycle uuid)
+returns table(value numeric, read_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select coalesce(
+           (select r.value from readings r join cycles cy on cy.id = r.cycle_id
+            where r.customer_id = cust and cy.number < (select number from cycles where id = before_cycle)
+            order by cy.number desc limit 1),
+           (select initial_reading from customers where id = cust)),
+         (select r.created_at from readings r join cycles cy on cy.id = r.cycle_id
+          where r.customer_id = cust and cy.number < (select number from cycles where id = before_cycle)
+          order by cy.number desc limit 1)
+$$;
+
+create or replace function public.reading_locked(cust uuid, cyc uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from messages where customer_id = cust and cycle_id = cyc
+                 and kind = 'reading' and status in ('sending','sent','delivered'))
+$$;
+
+-- إدخال قراءة (بيشتغل مع صندوق الصادر: client_uuid بيمنع التكرار)
+create or replace function public.submit_reading(
+  p_client_uuid uuid, p_customer uuid, p_cycle uuid, p_value numeric,
+  p_meter_change boolean default false, p_reason text default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  cid uuid; cust customers; cy cycles; s company_settings; ph price_history;
+  prev numeric; cons numeric; pr numeric; bill record; existing readings;
+  avg_cons numeric; is_abn boolean := false; new_id uuid; cnt int; total int; who text;
+begin
+  cid := require_perm('readings');
+  select * into cust from customers where id = p_customer and company_id = cid;
+  if cust.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  select * into cy from cycles where id = p_cycle and company_id = cid;
+  if cy.id is null then perform fail('الدورة غير موجودة', 'not_found'); end if;
+  if cy.status = 'closed' or cy.number <> (select max(number) from cycles where company_id = cid) then
+    perform fail('هذه الدورة مغلقة', 'cycle_closed');
+  end if;
+  if p_value is null or p_value < 0 then perform fail('القراءة غير صحيحة', 'invalid'); end if;
+
+  -- تكرار من نفس الجهاز
+  select * into existing from readings where client_uuid = p_client_uuid;
+  if existing.id is not null then
+    return jsonb_build_object('status', 'duplicate', 'reading', to_jsonb(existing));
+  end if;
+
+  -- في قراءة ثانية لنفس الزبون بنفس الدورة
+  select * into existing from readings where customer_id = p_customer and cycle_id = p_cycle;
+  if existing.id is not null then
+    if existing.value = p_value then
+      return jsonb_build_object('status', 'duplicate', 'reading', to_jsonb(existing));
+    end if;
+    select full_name into who from profiles where id = auth.uid();
+    perform notify(cid, 'conflict', 'تعارض بقراءة: ' || cust.name,
+      format('مسجّل %s، و%s أرسل %s. راجع القراءة وعدّلها إذا لزم.', fmt_num(existing.value), coalesce(who, 'موظف'), fmt_num(p_value)),
+      jsonb_build_object('customer_id', p_customer, 'reading_id', existing.id, 'existing', existing.value, 'incoming', p_value));
+    return jsonb_build_object('status', 'conflict', 'reading', to_jsonb(existing));
+  end if;
+
+  select pr2.value into prev from previous_reading(p_customer, p_cycle) pr2;
+  if p_value < prev and not coalesce(p_meter_change, false) then
+    perform fail(format('القراءة (%s) أقل من السابقة (%s). اختر «تبديل عداد / تصحيح» واكتب السبب', fmt_num(p_value), fmt_num(prev)), 'reading_lower');
+  end if;
+  if coalesce(p_meter_change, false) and coalesce(trim(p_reason), '') = '' then
+    perform fail('اكتب سبب تبديل العداد / التصحيح', 'reason_required');
+  end if;
+
+  -- تبديل عداد: العداد الجديد بيبلّش من صفر، فالاستهلاك = القراءة نفسها
+  cons := case when coalesce(p_meter_change, false) then p_value else p_value - prev end;
+  select * into s from company_settings where company_id = cid;
+  ph := price_at(cid, now());
+  pr := case when cust.is_special then ph.price_special else ph.price_general end;
+  select * into bill from calc_bill(cons, pr, ph.subscription_fee, ph.min_ratio);
+
+  select avg(consumption) into avg_cons from (
+    select consumption from readings where customer_id = p_customer order by created_at desc limit 4) x;
+  if avg_cons is not null and avg_cons > 0 and cons > avg_cons * s.abnormal_factor then is_abn := true; end if;
+
+  insert into readings(company_id, customer_id, cycle_id, value, previous_value, consumption, price,
+    actual_amount, min_amount, final_amount, min_applied, meter_change, change_reason, abnormal, entered_by, client_uuid)
+  values (cid, p_customer, p_cycle, p_value, prev, cons, pr, bill.actual, bill.min_amount, bill.final, bill.min_applied,
+    coalesce(p_meter_change, false), nullif(trim(p_reason), ''), is_abn, auth.uid(), p_client_uuid)
+  returning id into new_id;
+
+  insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
+  values (cid, p_customer, 'invoice', bill.final, p_cycle, new_id, 'فاتورة دورة ' || cy.number, auth.uid());
+
+  -- إشعارات: استهلاك غريب + تجميع القراءات + اكتمال الدورة
+  if is_abn then
+    perform notify(cid, 'abnormal', 'استهلاك غريب: ' || cust.name,
+      format('استهلاك %s كيلو، والمعدّل %s', fmt_num(cons), fmt_num(round(avg_cons, 1))),
+      jsonb_build_object('customer_id', p_customer, 'reading_id', new_id));
+  end if;
+  select count(*) into cnt from readings where cycle_id = p_cycle and entered_by = auth.uid();
+  select full_name into who from profiles where id = auth.uid();
+  perform notify(cid, 'readings_batch', format('%s أدخل %s قراءة', coalesce(nullif(who, ''), 'موظف'), cnt),
+    'دورة ' || cy.number, jsonb_build_object('cycle_id', p_cycle, 'count', cnt),
+    'readings:' || p_cycle || ':' || auth.uid());
+  select count(*) into cnt from readings where cycle_id = p_cycle;
+  select count(*) into total from customers where company_id = cid and status <> 'archived';
+  if cnt = total then
+    perform notify(cid, 'readings_complete', 'اكتملت قراءات الدورة ' || cy.number,
+      format('%s من %s. صار فيك تبعت الرسائل.', cnt, total), jsonb_build_object('cycle_id', p_cycle),
+      'complete:' || p_cycle);
+  end if;
+
+  return jsonb_build_object('status', 'ok', 'reading', (select to_jsonb(r) from readings r where id = new_id),
+                            'balance', customer_balance(p_customer));
+end $$;
+
+-- تعديل قراءة: السبب إجباري. بعد إرسال الرسالة: المدير بس.
+create or replace function public.edit_reading(
+  p_reading uuid, p_value numeric, p_reason text, p_meter_change boolean default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  cid uuid; r readings; cust customers; cy cycles; bill record; cons numeric; mc boolean; diff numeric; ph price_history;
+begin
+  cid := require_perm('readings');
+  select * into r from readings where id = p_reading and company_id = cid for update;
+  if r.id is null then perform fail('القراءة غير موجودة', 'not_found'); end if;
+  if coalesce(trim(p_reason), '') = '' then perform fail('سبب التعديل إجباري', 'reason_required'); end if;
+  if reading_locked(r.customer_id, r.cycle_id) and not is_company_admin(cid) then
+    perform fail('انبعتت الرسالة للزبون: التعديل للمدير فقط', 'locked');
+  end if;
+  select * into cy from cycles where id = r.cycle_id;
+  if exists (select 1 from readings r2 join cycles c2 on c2.id = r2.cycle_id
+             where r2.customer_id = r.customer_id and c2.number > cy.number) then
+    perform fail('في قراءة أحدث لهذا الزبون، عدّل الأحدث بدلاً منها', 'later_exists');
+  end if;
+  mc := coalesce(p_meter_change, r.meter_change);
+  if p_value < r.previous_value and not mc then
+    perform fail(format('القراءة أقل من السابقة (%s). اختر «تبديل عداد / تصحيح»', fmt_num(r.previous_value)), 'reading_lower');
+  end if;
+  if p_value = r.value and mc = r.meter_change then
+    return jsonb_build_object('status', 'unchanged', 'reading', to_jsonb(r));
+  end if;
+
+  cons := case when mc then p_value else p_value - r.previous_value end;
+  -- نفس السعر والحد الأدنى المحفوظين وقت القراءة
+  select ph2.* into ph from price_history ph2 where ph2.company_id = cid and ph2.effective_from <= r.created_at
+    order by ph2.effective_from desc limit 1;
+  select * into bill from calc_bill(cons, r.price, ph.subscription_fee, ph.min_ratio);
+  diff := bill.final - r.final_amount;
+
+  insert into reading_edits(company_id, reading_id, customer_id, old_value, new_value, old_final, new_final, reason, edited_by)
+  values (cid, r.id, r.customer_id, r.value, p_value, r.final_amount, bill.final, trim(p_reason), auth.uid());
+
+  update readings set value = p_value, consumption = cons, actual_amount = bill.actual, min_amount = bill.min_amount,
+    final_amount = bill.final, min_applied = bill.min_applied, meter_change = mc,
+    change_reason = case when mc then trim(p_reason) else change_reason end, edited = true, updated_at = now()
+  where id = r.id;
+
+  if diff <> 0 then
+    insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
+    values (cid, r.customer_id, 'adjustment', diff, r.cycle_id, r.id,
+            format('تسوية تعديل قراءة دورة %s: %s', cy.number, trim(p_reason)), auth.uid());
+  end if;
+
+  select * into cust from customers where id = r.customer_id;
+  perform notify(cid, 'reading_edit', 'تعديل قراءة: ' || cust.name,
+    format('%s ← %s. السبب: %s', fmt_num(r.value), fmt_num(p_value), trim(p_reason)),
+    jsonb_build_object('customer_id', r.customer_id, 'reading_id', r.id));
+
+  return jsonb_build_object('status', 'ok', 'reading', (select to_jsonb(x) from readings x where id = r.id),
+                            'balance', customer_balance(r.customer_id));
+end $$;
+
+-- تسجيل دفعة
+create or replace function public.record_payment(
+  p_client_uuid uuid, p_customer uuid, p_amount numeric, p_method text,
+  p_reference text default '', p_note text default '', p_send_receipt boolean default null)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; cust customers; pay payments; s company_settings; bal numeric; msg_id uuid; body text;
+begin
+  cid := require_perm('payments');
+  select * into pay from payments where client_uuid = p_client_uuid;
+  if pay.id is not null then
+    return jsonb_build_object('status', 'duplicate', 'payment', to_jsonb(pay), 'balance', customer_balance(pay.customer_id));
+  end if;
+  select * into cust from customers where id = p_customer and company_id = cid;
+  if cust.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  if p_amount is null or p_amount <= 0 then perform fail('المبلغ غير صحيح', 'invalid'); end if;
+  if p_method not in ('cash','jawwal_pay','palpay') then perform fail('طريقة الدفع غير معروفة', 'invalid'); end if;
+
+  insert into payments(company_id, customer_id, amount, method, reference, note, client_uuid, created_by)
+  values (cid, p_customer, round(p_amount, 2), p_method, coalesce(p_reference, ''), coalesce(p_note, ''), p_client_uuid, auth.uid())
+  returning * into pay;
+  insert into ledger(company_id, customer_id, kind, amount, ref_id, note, created_by)
+  values (cid, p_customer, 'payment', -pay.amount, pay.id,
+          case p_method when 'cash' then 'دفعة نقدية' when 'jawwal_pay' then 'دفعة جوال باي' else 'دفعة بال باي' end, auth.uid());
+  bal := customer_balance(p_customer);
+
+  perform notify(cid, 'payment', format('دفعة %s₪ من %s', fmt_num(pay.amount), cust.name),
+    format('المتبقي %s₪', fmt_num(bal)), jsonb_build_object('customer_id', p_customer, 'payment_id', pay.id));
+
+  select * into s from company_settings where company_id = cid;
+  if coalesce(p_send_receipt, s.receipt_sms) and cust.phone <> '' then
+    body := render_template(s.receipt_template, jsonb_build_object(
+      'المبلغ', fmt_num(pay.amount), 'المتبقي', fmt_num(greatest(bal, 0)), 'الاسم', cust.name));
+    insert into messages(company_id, customer_id, kind, phone, body, parts, created_by)
+    values (cid, p_customer, 'receipt', cust.phone, body, sms_parts(body), auth.uid())
+    returning id into msg_id;
+  end if;
+
+  return jsonb_build_object('status', 'ok', 'payment', to_jsonb(pay), 'balance', bal, 'receipt_message_id', msg_id);
+end $$;
+
+-- إلغاء دفعة مسجّلة بالغلط: قيد عكسي (المدير فقط)
+create or replace function public.reverse_payment(p_payment uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; pay payments;
+begin
+  cid := require_perm('admin');
+  if coalesce(trim(p_reason), '') = '' then perform fail('السبب إجباري', 'reason_required'); end if;
+  select * into pay from payments where id = p_payment and company_id = cid for update;
+  if pay.id is null then perform fail('الدفعة غير موجودة', 'not_found'); end if;
+  if pay.reversed then perform fail('الدفعة ملغاة من قبل', 'invalid'); end if;
+  update payments set reversed = true where id = pay.id;
+  insert into ledger(company_id, customer_id, kind, amount, ref_id, note, created_by)
+  values (cid, pay.customer_id, 'reversal', pay.amount, pay.id, 'إلغاء دفعة: ' || trim(p_reason), auth.uid());
+  return jsonb_build_object('status', 'ok', 'balance', customer_balance(pay.customer_id));
+end $$;
+
+-- إضافة / تعديل زبون
+create or replace function public.save_customer(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers; s company_settings; acc int; opening numeric;
+begin
+  cid := require_perm('customers');
+  if coalesce(trim(p ->> 'name'), '') = '' then perform fail('اسم الزبون إجباري', 'invalid'); end if;
+
+  if p ->> 'id' is null then
+    acc := coalesce((p ->> 'account_no')::int, (select coalesce(max(account_no), 0) + 1 from customers where company_id = cid));
+    if exists (select 1 from customers where company_id = cid and account_no = acc) then
+      perform fail('رقم الحساب مستخدم لزبون ثاني', 'duplicate');
+    end if;
+    insert into customers(company_id, account_no, name, phone, meter_no, address, is_special, route_order,
+                          initial_reading, notes, created_by)
+    values (cid, acc, trim(p ->> 'name'), coalesce(trim(p ->> 'phone'), ''), coalesce(trim(p ->> 'meter_no'), ''),
+            coalesce(trim(p ->> 'address'), ''), coalesce((p ->> 'is_special')::boolean, false),
+            coalesce((p ->> 'route_order')::int, acc), coalesce((p ->> 'initial_reading')::numeric, 0),
+            coalesce(p ->> 'notes', ''), auth.uid())
+    returning * into c;
+    select * into s from company_settings where company_id = cid;
+    if coalesce((p ->> 'charge_fee')::boolean, true) and s.new_sub_fee > 0 then
+      insert into ledger(company_id, customer_id, kind, amount, note, created_by)
+      values (cid, c.id, 'new_sub_fee', s.new_sub_fee, 'رسوم اشتراك جديد', auth.uid());
+    end if;
+    opening := coalesce((p ->> 'opening_balance')::numeric, 0);
+    if opening <> 0 then
+      insert into ledger(company_id, customer_id, kind, amount, note, created_by)
+      values (cid, c.id, 'opening_balance', opening, 'رصيد افتتاحي', auth.uid());
+    end if;
+  else
+    select * into c from customers where id = (p ->> 'id')::uuid and company_id = cid;
+    if c.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+    if (p ->> 'is_special') is not null and (p ->> 'is_special')::boolean <> c.is_special and not is_company_admin(cid) then
+      perform fail('تغيير «استثنائي» للمدير فقط', 'forbidden');
+    end if;
+    update customers set
+      name = trim(p ->> 'name'),
+      phone = coalesce(trim(p ->> 'phone'), phone),
+      meter_no = coalesce(trim(p ->> 'meter_no'), meter_no),
+      address = coalesce(trim(p ->> 'address'), address),
+      is_special = coalesce((p ->> 'is_special')::boolean, is_special),
+      route_order = coalesce((p ->> 'route_order')::int, route_order),
+      notes = coalesce(p ->> 'notes', notes)
+    where id = c.id returning * into c;
+  end if;
+  return jsonb_build_object('status', 'ok', 'customer', to_jsonb(c));
+end $$;
+
+-- فصل / إعادة توصيل / أرشفة (المدير)
+create or replace function public.set_customer_status(p_customer uuid, p_action text, p_note text default '')
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers;
+begin
+  cid := require_perm('admin');
+  select * into c from customers where id = p_customer and company_id = cid for update;
+  if c.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  if p_action = 'disconnect' then
+    update customers set status = 'disconnected' where id = c.id;
+    insert into disconnections(company_id, customer_id, action, note, created_by) values (cid, c.id, 'disconnect', coalesce(p_note, ''), auth.uid());
+  elsif p_action = 'reconnect' then
+    update customers set status = 'active' where id = c.id;
+    insert into disconnections(company_id, customer_id, action, note, created_by) values (cid, c.id, 'reconnect', coalesce(p_note, ''), auth.uid());
+  elsif p_action = 'archive' then
+    update customers set status = 'archived' where id = c.id;
+  elsif p_action = 'unarchive' then
+    update customers set status = 'active' where id = c.id;
+  else
+    perform fail('عملية غير معروفة', 'invalid');
+  end if;
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- دورة جديدة. التاريخ الافتراضي: يوم القراءة الجاي (الخميس). تغيير اليوم بيأثر على هالدورة بس.
+create or replace function public.open_cycle(p_date date default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; s company_settings; d date; n int; cy cycles;
+begin
+  cid := require_perm('admin');
+  select * into s from company_settings where company_id = cid;
+  d := coalesce(p_date, current_date + ((s.reading_weekday - extract(dow from current_date)::int + 7) % 7));
+  select coalesce(max(number), 0) + 1 into n from cycles where company_id = cid;
+  update cycles set status = 'closed', closed_at = now() where company_id = cid and status <> 'closed';
+  insert into cycles(company_id, number, scheduled_date, opened_by) values (cid, n, d, auth.uid()) returning * into cy;
+  return jsonb_build_object('status', 'ok', 'cycle', to_jsonb(cy));
+end $$;
+
+create or replace function public.set_cycle_date(p_cycle uuid, p_date date) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  cid := require_perm('admin');
+  update cycles set scheduled_date = p_date where id = p_cycle and company_id = cid and status <> 'closed';
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- معاينة أو تجهيز رسائل الدورة (p_commit = true بينشئها بحالة «بالانتظار»)
+create or replace function public.prepare_cycle_messages(p_cycle uuid, p_commit boolean default false)
+returns table(message_id uuid, customer_id uuid, name text, phone text, body text, parts int, already boolean)
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; r record; b text; mid uuid; was boolean;
+begin
+  cid := require_perm('admin');
+  if not exists (select 1 from cycles where id = p_cycle and company_id = cid) then perform fail('الدورة غير موجودة', 'not_found'); end if;
+  for r in select rd.id as rid, c.id as cust, c.name as cname, c.phone as cphone
+           from readings rd join customers c on c.id = rd.customer_id
+           where rd.cycle_id = p_cycle order by c.route_order, c.account_no loop
+    select m.id into mid from messages m where m.cycle_id = p_cycle and m.customer_id = r.cust and m.kind = 'reading';
+    was := mid is not null;
+    b := render_reading_message(r.rid);
+    if p_commit and not was and coalesce(r.cphone, '') <> '' then
+      insert into messages(company_id, customer_id, cycle_id, kind, phone, body, parts, created_by)
+      values (cid, r.cust, p_cycle, 'reading', r.cphone, b, sms_parts(b), auth.uid())
+      on conflict do nothing returning id into mid;
+    elsif was then
+      select m.body into b from messages m where m.id = mid;
+    end if;
+    message_id := mid; customer_id := r.cust; name := r.cname; phone := r.cphone;
+    body := b; parts := sms_parts(b); already := was;
+    return next;
+  end loop;
+end $$;
+
+-- رسالة جماعية أو تذكير لقائمة زبائن
+create or replace function public.queue_messages(p_kind text, p_customers uuid[], p_body text default null)
+returns uuid[]
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; s company_settings; c record; b text; ids uuid[] := '{}'; mid uuid;
+begin
+  cid := require_perm('admin');
+  if p_kind not in ('reminder','broadcast') then perform fail('نوع غير معروف', 'invalid'); end if;
+  if p_kind = 'broadcast' and coalesce(trim(p_body), '') = '' then perform fail('نص الرسالة فاضي', 'invalid'); end if;
+  select * into s from company_settings where company_id = cid;
+  for c in select * from customers where company_id = cid and id = any(p_customers) and phone <> '' loop
+    b := render_template(coalesce(nullif(trim(p_body), ''), s.reminder_template), jsonb_build_object(
+      'الاسم', c.name, 'المجموع', fmt_num(greatest(customer_balance(c.id), 0)),
+      'رقم_التحويل', s.transfer_number, 'رقم_الحساب', c.account_no));
+    insert into messages(company_id, customer_id, kind, phone, body, parts, created_by)
+    values (cid, c.id, p_kind, c.phone, b, sms_parts(b), auth.uid()) returning id into mid;
+    ids := ids || mid;
+  end loop;
+  return ids;
+end $$;
+
+-- الإعدادات (المدير). تغيير الأسعار بيسجّل بالسجل التاريخي.
+create or replace function public.update_settings(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; s company_settings;
+begin
+  cid := require_perm('admin');
+  update company_settings set
+    price_general     = coalesce((p ->> 'price_general')::numeric, price_general),
+    price_special     = coalesce((p ->> 'price_special')::numeric, price_special),
+    subscription_fee  = coalesce((p ->> 'subscription_fee')::numeric, subscription_fee),
+    min_ratio         = coalesce((p ->> 'min_ratio')::numeric, min_ratio),
+    new_sub_fee       = coalesce((p ->> 'new_sub_fee')::numeric, new_sub_fee),
+    transfer_number   = coalesce(p ->> 'transfer_number', transfer_number),
+    transfer_label    = coalesce(p ->> 'transfer_label', transfer_label),
+    sms_template      = coalesce(p ->> 'sms_template', sms_template),
+    reminder_template = coalesce(p ->> 'reminder_template', reminder_template),
+    receipt_template  = coalesce(p ->> 'receipt_template', receipt_template),
+    receipt_sms       = coalesce((p ->> 'receipt_sms')::boolean, receipt_sms),
+    reading_weekday   = coalesce((p ->> 'reading_weekday')::int, reading_weekday),
+    grace_hours       = coalesce((p ->> 'grace_hours')::int, grace_hours),
+    abnormal_factor   = coalesce((p ->> 'abnormal_factor')::numeric, abnormal_factor),
+    features          = coalesce(p -> 'features', features),
+    updated_at        = now()
+  where company_id = cid returning * into s;
+  if not exists (select 1 from price_history ph where ph.company_id = cid
+                 and ph.effective_from = (select max(effective_from) from price_history where company_id = cid)
+                 and ph.price_general = s.price_general and ph.price_special = s.price_special
+                 and ph.subscription_fee = s.subscription_fee and ph.min_ratio = s.min_ratio) then
+    insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, created_by)
+    values (cid, s.price_general, s.price_special, s.subscription_fee, s.min_ratio, auth.uid());
+  end if;
+  return jsonb_build_object('status', 'ok', 'settings', to_jsonb(s));
+end $$;
+
+-- تعديل موظف (المدير)
+create or replace function public.update_staff(p_user uuid, p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  cid := require_perm('admin');
+  if not exists (select 1 from profiles where id = p_user and company_id = cid and role = 'staff') then
+    perform fail('الموظف غير موجود', 'not_found');
+  end if;
+  update profiles set
+    full_name   = coalesce(p ->> 'full_name', full_name),
+    permissions = coalesce(p -> 'permissions', permissions),
+    active      = coalesce((p ->> 'active')::boolean, active)
+  where id = p_user;
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+create or replace function public.mark_notifications_read(p_ids uuid[] default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare cid uuid := my_company();
+begin
+  if not is_company_admin(cid) then return; end if;
+  update notifications set read_at = now()
+  where company_id = cid and read_at is null and (p_ids is null or id = any(p_ids));
+end $$;
+
+-- حالة ربط الرسائل للمدير (بدون كشف المفتاح)
+create or replace function public.sms_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'connected', coalesce(s.sms_api_key, '') <> '',
+    'sender', s.sms_sender)
+  from (select my_company() as cid) x left join company_secrets s on s.company_id = x.cid
+$$;
+
+-- انتهاء مهلة السداد: إشعار للمدير (بتنادى من المتصفح وكل ساعة من pg_cron إذا متوفر)
+create or replace function public.check_overdue() returns int
+language plpgsql security definer set search_path = public as $$
+declare r record; total int := 0;
+begin
+  for r in
+    select m.company_id, array_agg(m.id) as ids, count(*) as n, string_agg(c.name, '، ' order by c.name) as names
+    from messages m
+    join customers c on c.id = m.customer_id
+    join company_settings s on s.company_id = m.company_id
+    where m.kind = 'reading' and m.sent_at is not null and not m.overdue_notified
+      and m.sent_at < now() - make_interval(hours => s.grace_hours)
+      and (auth.uid() is null or m.company_id = my_company())
+    group by m.company_id
+  loop
+    update messages set overdue_notified = true where id = any(r.ids);
+    perform notify(r.company_id, 'overdue', format('انتهت مهلة السداد: %s مشترك', (
+        select count(*) from messages m join customers c on c.id = m.customer_id
+        where m.id = any(r.ids) and customer_balance(c.id) > 0)),
+      left(r.names, 300), jsonb_build_object('message_ids', r.ids));
+    total := total + r.n;
+  end loop;
+  return total;
+end $$;
+
+-- إحصائيات لوحة المدير
+create or replace function public.dashboard_stats() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cid uuid := my_company(); cy cycles; res jsonb; next_open timestamptz;
+begin
+  if not has_perm('readings') and not is_company_admin(cid) then return null; end if;
+  select * into cy from cycles where company_id = cid order by number desc limit 1;
+  with bal as (select customer_id, sum(amount) b from ledger where company_id = cid group by customer_id)
+  select jsonb_build_object(
+    'cycle', case when cy.id is null then null else to_jsonb(cy) end,
+    'customers_total', (select count(*) from customers where company_id = cid and status <> 'archived'),
+    'readings_done', (select count(*) from readings where cycle_id = cy.id),
+    'messages_sent', (select count(*) from messages where cycle_id = cy.id and kind = 'reading' and status in ('sent','delivered')),
+    'messages_failed', (select count(*) from messages where cycle_id = cy.id and kind = 'reading' and status = 'failed'),
+    'due_cycle', (select coalesce(sum(final_amount), 0) from readings where cycle_id = cy.id),
+    'collected_cycle', (select coalesce(sum(amount), 0) from payments where company_id = cid and not reversed and created_at >= coalesce(cy.opened_at, now())),
+    'total_debt', (select coalesce(sum(b), 0) from bal where b > 0),
+    'debtors', (select count(*) from bal where b > 0),
+    'disconnected', (select count(*) from customers where company_id = cid and status = 'disconnected'),
+    'methods', (select coalesce(jsonb_object_agg(method, total), '{}') from (
+                  select method, sum(amount) total from payments
+                  where company_id = cid and not reversed and created_at >= coalesce(cy.opened_at, now() - interval '7 days')
+                  group by method) m),
+    'history', (select coalesce(jsonb_agg(h order by h.number), '[]') from (
+                  select c.number, c.scheduled_date,
+                    (select coalesce(sum(final_amount), 0) from readings where cycle_id = c.id) invoiced,
+                    (select coalesce(sum(amount), 0) from payments p where p.company_id = cid and not p.reversed
+                       and p.created_at >= c.opened_at
+                       and p.created_at < coalesce((select min(c2.opened_at) from cycles c2 where c2.company_id = cid and c2.number > c.number), 'infinity')) collected
+                  from cycles c where c.company_id = cid order by c.number desc limit 8) h)
+  ) into res;
+  return res;
+end $$;
+
+-- لوحة المطوّر: الشركات مع الاستخدام
+create or replace function public.platform_companies() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  return (select coalesce(jsonb_agg(x order by x.created_at), '[]') from (
+    select co.*,
+      (select count(*) from customers c where c.company_id = co.id and c.status <> 'archived') as customers_count,
+      (select count(*) from profiles p where p.company_id = co.id and p.role = 'staff' and p.active) as staff_count,
+      (select jsonb_agg(jsonb_build_object('id', p.id, 'username', p.username, 'full_name', p.full_name, 'active', p.active))
+         from profiles p where p.company_id = co.id and p.role = 'company_admin') as admins,
+      coalesce((select s.sms_api_key <> '' from company_secrets s where s.company_id = co.id), false) as sms_connected,
+      (select s.sms_sender from company_secrets s where s.company_id = co.id) as sms_sender
+    from companies co) x);
+end $$;
+
+create or replace function public.platform_update_company(p_id uuid, p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  update companies set
+    name          = coalesce(p ->> 'name', name),
+    plan_name     = coalesce(p ->> 'plan_name', plan_name),
+    max_customers = coalesce((p ->> 'max_customers')::int, max_customers),
+    max_staff     = coalesce((p ->> 'max_staff')::int, max_staff),
+    subscription  = coalesce(p ->> 'subscription', subscription),
+    expires_at    = case when p ? 'expires_at' then nullif(p ->> 'expires_at', '')::date else expires_at end,
+    status        = coalesce(p ->> 'status', status),
+    phone         = coalesce(p ->> 'phone', phone),
+    notes         = coalesce(p ->> 'notes', notes)
+  where id = p_id;
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- مفتاح tweetsms: كتابة فقط. ما في أي دالة بترجعه.
+create or replace function public.platform_set_sms_secret(p_company uuid, p_api_key text, p_sender text)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  insert into company_secrets(company_id, sms_api_key, sms_sender, updated_at)
+  values (p_company, nullif(trim(p_api_key), ''), nullif(trim(p_sender), ''), now())
+  on conflict (company_id) do update set
+    sms_api_key = coalesce(nullif(trim(excluded.sms_api_key), ''), company_secrets.sms_api_key),
+    sms_sender  = coalesce(nullif(trim(excluded.sms_sender), ''), company_secrets.sms_sender),
+    updated_at  = now();
+  return jsonb_build_object('status', 'ok');
+end $$;
+
+-- ------------------------------------------------------------
+-- 7) RLS
+-- ------------------------------------------------------------
+
+alter table public.companies           enable row level security;
+alter table public.company_secrets     enable row level security;
+alter table public.profiles            enable row level security;
+alter table public.company_settings    enable row level security;
+alter table public.price_history       enable row level security;
+alter table public.customers           enable row level security;
+alter table public.cycles              enable row level security;
+alter table public.readings            enable row level security;
+alter table public.reading_edits       enable row level security;
+alter table public.ledger              enable row level security;
+alter table public.payments            enable row level security;
+alter table public.messages            enable row level security;
+alter table public.disconnections      enable row level security;
+alter table public.audit_log           enable row level security;
+alter table public.notifications       enable row level security;
+alter table public.expenses            enable row level security;
+alter table public.main_meter_readings enable row level security;
+
+-- company_secrets: بدون أي policy = ممنوع على الكل (إلا service role)
+
+drop policy if exists companies_select on public.companies;
+create policy companies_select on public.companies for select to authenticated
+  using (is_platform_admin() or is_member(id));
+
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select to authenticated
+  using (id = auth.uid() or is_platform_admin() or is_company_admin(company_id));
+
+drop policy if exists settings_select on public.company_settings;
+create policy settings_select on public.company_settings for select to authenticated
+  using (is_member(company_id) or is_platform_admin());
+
+-- جداول بيانات الشركة: قراءة لأعضاء الشركة، والكتابة عبر الدوال فقط
+do $$
+declare t text;
+begin
+  foreach t in array array['price_history','customers','cycles','readings','reading_edits','ledger','payments','disconnections'] loop
+    execute format('drop policy if exists member_select on public.%I', t);
+    execute format('create policy member_select on public.%I for select to authenticated using (is_member(company_id))', t);
+  end loop;
+end $$;
+
+drop policy if exists messages_select on public.messages;
+create policy messages_select on public.messages for select to authenticated
+  using (is_member(company_id));
+
+drop policy if exists notifications_select on public.notifications;
+create policy notifications_select on public.notifications for select to authenticated
+  using (is_company_admin(company_id));
+
+drop policy if exists audit_select on public.audit_log;
+create policy audit_select on public.audit_log for select to authenticated
+  using (is_company_admin(company_id) or is_platform_admin());
+
+-- الميزات المخفية: المدير بيكتب مباشرة
+drop policy if exists expenses_all on public.expenses;
+create policy expenses_all on public.expenses for all to authenticated
+  using (is_company_admin(company_id))
+  with check (is_company_admin(company_id) and company_writable(company_id));
+
+drop policy if exists main_meter_all on public.main_meter_readings;
+create policy main_meter_all on public.main_meter_readings for all to authenticated
+  using (is_company_admin(company_id))
+  with check (is_company_admin(company_id) and company_writable(company_id));
+
+-- ------------------------------------------------------------
+-- 8) GRANT صريح (مشاريع Supabase الجديدة ما بتعطيه تلقائياً)
+-- ------------------------------------------------------------
+
+grant usage on schema public to anon, authenticated, service_role;
+revoke all on all tables in schema public from anon;
+revoke all on all functions in schema public from public, anon;
+
+grant select on public.companies, public.profiles, public.company_settings, public.price_history,
+  public.customers, public.cycles, public.readings, public.reading_edits, public.ledger, public.payments,
+  public.messages, public.disconnections, public.audit_log, public.notifications, public.customer_overview
+  to authenticated;
+grant select, insert, update, delete on public.expenses, public.main_meter_readings to authenticated;
+revoke all on public.company_secrets from authenticated, anon, public;
+
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to authenticated, service_role;
+
+-- دوال داخلية ما إلها داعي تنادى من المتصفح
+revoke execute on function public.audit_row(), public.ledger_immutable(), public.enforce_customer_limit(),
+  public.enforce_staff_limit(), public.company_defaults() from authenticated;
+
+-- ------------------------------------------------------------
+-- 9) Realtime للإشعارات + فحص المهلة كل ساعة
+-- ------------------------------------------------------------
+
+do $$ begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime'
+                     and schemaname = 'public' and tablename = 'notifications') then
+    alter publication supabase_realtime add table public.notifications;
+  end if;
+end $$;
+
+do $$ begin
+  create extension if not exists pg_cron;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'addad-check-overdue';
+  perform cron.schedule('addad-check-overdue', '7 * * * *', 'select public.check_overdue()');
+exception when others then
+  raise notice 'pg_cron غير متاح، فحص المهلة رح يصير من المتصفح: %', sqlerrm;
+end $$;

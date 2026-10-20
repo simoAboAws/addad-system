@@ -1,0 +1,139 @@
+// حالة التطبيق: بيانات الشركة مخزّنة محلياً (تشتغل بدون نت) وبتتحدّث من السيرفر
+
+export class Store extends EventTarget {
+  #api;
+  #db;
+  #cacheKey = null;
+  state = {
+    user: null, profile: null, company: null, settings: null, cycle: null,
+    customers: [], smsStatus: null, unread: 0, lastSync: null, online: navigator.onLine,
+  };
+
+  constructor(api, db) {
+    super();
+    this.#api = api;
+    this.#db = db;
+    window.addEventListener("online", () => this.#set({ online: true }));
+    window.addEventListener("offline", () => this.#set({ online: false }));
+  }
+
+  // ---------- صلاحيات ----------
+  get profile() { return this.state.profile; }
+  get isPlatform() { return this.state.profile?.role === "platform_admin"; }
+  get isAdmin() { return this.state.profile?.role === "company_admin"; }
+  can(perm) {
+    const p = this.state.profile;
+    if (!p) return false;
+    if (p.role === "company_admin") return true;
+    return p.role === "staff" && !!p.permissions?.[perm];
+  }
+  get writable() {
+    const c = this.state.company;
+    if (!c) return false;
+    return c.status === "active" && (!c.expires_at || c.expires_at >= new Date().toISOString().slice(0, 10));
+  }
+  get features() { return this.state.settings?.features ?? {}; }
+
+  customer(id) { return this.state.customers.find((c) => c.id === id) ?? null; }
+
+  // ---------- تحميل ----------
+  async init(user) {
+    this.#cacheKey = `cache:${user.id}`;
+    const cached = await this.#db.get(this.#cacheKey).catch(() => null);
+    const last = await this.#db.get("lastUser").catch(() => null);
+    if (last && last !== user.id) await this.#db.clearKv().catch(() => {});
+    await this.#db.set("lastUser", user.id).catch(() => {});
+    this.state.user = user;
+    if (cached) Object.assign(this.state, cached, { user });
+    this.#emit("all");
+    return !!cached?.profile;
+  }
+
+  async refresh() {
+    const uid = this.state.user.id;
+    const [profile] = await this.#api.select("profiles", (q) => q.eq("id", uid));
+    if (!profile) throw new Error("ما في ملف لهالحساب. شغّل schema.sql وأنشئ الحساب من جديد");
+    const patch = { profile };
+    if (profile.company_id) {
+      const cid = profile.company_id;
+      const [company, settings, cycles, customers] = await Promise.all([
+        this.#api.select("companies", (q) => q.eq("id", cid)).then((r) => r[0] ?? null),
+        this.#api.select("company_settings", (q) => q.eq("company_id", cid)).then((r) => r[0] ?? null),
+        this.#api.select("cycles", (q) => q.eq("company_id", cid).order("number", { ascending: false }).limit(1)),
+        this.#api.selectAll("customer_overview", (q) => q.eq("company_id", cid).order("route_order").order("account_no")),
+      ]);
+      Object.assign(patch, { company, settings, cycle: cycles[0] ?? null, customers });
+      if (profile.role === "company_admin") {
+        const [sms, unread] = await Promise.all([
+          this.#api.rpc("sms_status").catch(() => null),
+          this.#api.client.from("notifications").select("id", { count: "exact", head: true })
+            .eq("company_id", cid).is("read_at", null).then((r) => r.count ?? 0),
+        ]);
+        patch.smsStatus = sms;
+        patch.unread = unread;
+      }
+    }
+    patch.lastSync = new Date().toISOString();
+    this.#set(patch);
+    await this.#save();
+    return this.state;
+  }
+
+  async refreshCustomer(id) {
+    const [row] = await this.#api.select("customer_overview", (q) => q.eq("id", id));
+    if (!row) return null;
+    this.upsertCustomer(row);
+    return row;
+  }
+
+  async refreshCycle() {
+    const cid = this.state.profile.company_id;
+    const cycles = await this.#api.select("cycles", (q) => q.eq("company_id", cid).order("number", { ascending: false }).limit(1));
+    this.#set({ cycle: cycles[0] ?? null });
+    await this.#save();
+  }
+
+  upsertCustomer(row) {
+    const list = [...this.state.customers];
+    const i = list.findIndex((c) => c.id === row.id);
+    if (i >= 0) list[i] = row; else list.push(row);
+    this.#set({ customers: list });
+    this.#save();
+  }
+
+  /** تعديل محلي مؤقت (قبل التزامن) */
+  patchCustomer(id, patch) {
+    const c = this.customer(id);
+    if (!c) return;
+    this.upsertCustomer({ ...c, ...patch, _pending: true });
+  }
+
+  setState(patch) { this.#set(patch); return this.#save(); }
+
+  async clear() {
+    this.state = { user: null, profile: null, company: null, settings: null, cycle: null, customers: [], smsStatus: null, unread: 0, lastSync: null, online: navigator.onLine };
+    await this.#db.clearKv().catch(() => {});
+  }
+
+  #set(patch) {
+    Object.assign(this.state, patch);
+    this.#emit(Object.keys(patch));
+  }
+
+  #saveTimer = null;
+  #save() {
+    if (!this.#cacheKey) return Promise.resolve();
+    clearTimeout(this.#saveTimer);
+    return new Promise((resolve) => {
+      this.#saveTimer = setTimeout(async () => {
+        const { user, online, ...rest } = this.state;
+        await this.#db.set(this.#cacheKey, rest).catch(() => {});
+        resolve();
+      }, 150);
+    });
+  }
+
+  #emit(keys) {
+    this.dispatchEvent(new CustomEvent("change", { detail: { keys: Array.isArray(keys) ? keys : [keys] } }));
+  }
+}

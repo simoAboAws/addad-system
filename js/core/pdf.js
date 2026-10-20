@@ -1,0 +1,221 @@
+// ملفات PDF بالعربي: بنرسم الصفحة على canvas (المتصفح بيشبك الحروف العربية صح) وبنحطها بـ jsPDF
+import { Fmt } from "./format.js";
+
+const PAGE_W = 1240, PAGE_H = 1754, M = 70; // A4 بدقة 150dpi
+const FONT = '"Plex Arabic", system-ui, sans-serif';
+const C = { navy: "#0B1F3A", amber: "#FFB020", teal: "#0FA3A3", text: "#0B1F3A", muted: "#5B6B82", line: "#DCE3EE", zebra: "#F4F7FB", red: "#C2410C", green: "#0F8A5F" };
+
+/** مستند جدولي متعدد الصفحات */
+export class PdfTable {
+  #pages = [];
+  #ctx = null;
+  #y = 0;
+  #opts;
+
+  /**
+   * @param {{title, subtitle, company, columns: Array<{label, width, align?, color?}>, info?: Array<[string,string]>}} opts
+   * عرض الأعمدة نسبي ومن اليمين لليسار
+   */
+  constructor(opts) {
+    this.#opts = opts;
+  }
+
+  static async ready() {
+    await Promise.all([document.fonts.load(`400 24px ${FONT}`), document.fonts.load(`700 24px ${FONT}`)]).catch(() => {});
+  }
+
+  #newPage() {
+    const canvas = document.createElement("canvas");
+    canvas.width = PAGE_W;
+    canvas.height = PAGE_H;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    ctx.direction = "rtl";
+    ctx.textBaseline = "middle";
+    this.#pages.push(canvas);
+    this.#ctx = ctx;
+    this.#y = M;
+    if (this.#pages.length === 1) this.#header(); else this.#y += 10;
+    this.#tableHead();
+  }
+
+  #text(str, x, y, { size = 22, weight = 400, color = C.text, align = "right", maxW = null } = {}) {
+    const ctx = this.#ctx;
+    ctx.font = `${weight} ${size}px ${FONT}`;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    let s = String(str ?? "");
+    if (maxW) while (s.length > 1 && ctx.measureText(s).width > maxW) s = s.slice(0, -2) + "…";
+    ctx.fillText(s, x, y);
+  }
+
+  #header() {
+    const ctx = this.#ctx, o = this.#opts;
+    ctx.fillStyle = C.navy;
+    ctx.fillRect(0, 0, PAGE_W, 170);
+    ctx.fillStyle = C.amber;
+    ctx.fillRect(0, 170, PAGE_W, 6);
+    this.#text(o.company ?? "", PAGE_W - M, 62, { size: 40, weight: 700, color: "#fff" });
+    this.#text(o.title, PAGE_W - M, 118, { size: 28, weight: 600, color: C.amber });
+    this.#text("عدّاد", M, 62, { size: 26, weight: 700, color: "#fff", align: "left" });
+    this.#text(Fmt.dateTime(new Date()), M, 118, { size: 20, color: "#C9D4E5", align: "left" });
+    this.#y = 220;
+    if (o.subtitle) { this.#text(o.subtitle, PAGE_W - M, this.#y, { size: 24, weight: 600 }); this.#y += 44; }
+    if (o.info?.length) {
+      const colW = (PAGE_W - 2 * M) / 2;
+      o.info.forEach(([k, v], i) => {
+        const x = PAGE_W - M - (i % 2) * colW;
+        const y = this.#y + Math.floor(i / 2) * 40;
+        this.#text(k, x, y, { size: 20, color: C.muted });
+        this.#text(v, x - 170, y, { size: 22, weight: 600, maxW: colW - 190 });
+      });
+      this.#y += Math.ceil(o.info.length / 2) * 40 + 20;
+    }
+  }
+
+  #colX() {
+    const cols = this.#opts.columns;
+    const total = cols.reduce((a, c) => a + c.width, 0);
+    let x = PAGE_W - M;
+    return cols.map((c) => {
+      const w = ((PAGE_W - 2 * M) * c.width) / total;
+      const r = { right: x, width: w };
+      x -= w;
+      return r;
+    });
+  }
+
+  #tableHead() {
+    const ctx = this.#ctx;
+    ctx.fillStyle = C.navy;
+    ctx.fillRect(M, this.#y, PAGE_W - 2 * M, 52);
+    this.#colX().forEach((p, i) => {
+      const align = this.#opts.columns[i].align ?? "right";
+      const x = align === "left" ? p.right - p.width + 12 : p.right - 12;
+      this.#text(this.#opts.columns[i].label, x, this.#y + 27, { size: 20, weight: 600, color: "#fff", align, maxW: p.width - 20 });
+    });
+    this.#y += 52;
+  }
+
+  /** @param {Array<string|{text, color, weight}>} cells */
+  row(cells, { bold = false, fill = null } = {}) {
+    if (!this.#ctx || this.#y + 46 > PAGE_H - M - 30) this.#newPage();
+    const ctx = this.#ctx;
+    const idx = this.#rowIndex = (this.#rowIndex ?? 0) + 1;
+    if (fill || idx % 2 === 0) { ctx.fillStyle = fill ?? C.zebra; ctx.fillRect(M, this.#y, PAGE_W - 2 * M, 46); }
+    this.#colX().forEach((p, i) => {
+      const cell = cells[i];
+      const c = typeof cell === "object" && cell !== null ? cell : { text: cell };
+      const align = this.#opts.columns[i].align ?? "right";
+      const x = align === "left" ? p.right - p.width + 12 : p.right - 12;
+      this.#text(c.text ?? "", x, this.#y + 24, { size: 20, weight: bold || c.weight ? 700 : 400, color: c.color ?? C.text, align, maxW: p.width - 20 });
+    });
+    ctx.strokeStyle = C.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(M, this.#y + 46);
+    ctx.lineTo(PAGE_W - M, this.#y + 46);
+    ctx.stroke();
+    this.#y += 46;
+  }
+
+  #rowIndex = 0;
+
+  note(text) {
+    if (!this.#ctx) this.#newPage();
+    this.#y += 30;
+    this.#text(text, PAGE_W - M, this.#y, { size: 20, color: C.muted });
+  }
+
+  async toFile(filename) {
+    if (!this.#ctx) this.#newPage();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
+    const w = doc.internal.pageSize.getWidth(), hh = doc.internal.pageSize.getHeight();
+    this.#pages.forEach((cv, i) => {
+      const ctx = cv.getContext("2d");
+      this.#ctx = ctx;
+      this.#text(`${i + 1} / ${this.#pages.length}`, PAGE_W / 2, PAGE_H - 40, { size: 18, color: C.muted, align: "center" });
+      if (i > 0) doc.addPage();
+      doc.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, w, hh);
+    });
+    return new File([doc.output("blob")], filename, { type: "application/pdf" });
+  }
+
+  static colors = C;
+}
+
+/** كشف حساب زبون */
+export class StatementPdf {
+  #company;
+  #settings;
+
+  constructor(company, settings) {
+    this.#company = company;
+    this.#settings = settings;
+  }
+
+  async build(customer, ledger, payments) {
+    await loadScript("vendor/jspdf.umd.min.js", () => window.jspdf);
+    await PdfTable.ready();
+    const KIND = { invoice: "فاتورة", payment: "دفعة", new_sub_fee: "رسوم اشتراك جديد", adjustment: "تسوية", opening_balance: "رصيد افتتاحي", reversal: "إلغاء دفعة" };
+    const M_ = { cash: "نقدي", jawwal_pay: "جوال باي", palpay: "بال باي" };
+    const pay = Object.fromEntries((payments ?? []).map((p) => [p.id, p]));
+    const bal = ledger.reduce((a, r) => a + Number(r.amount), 0);
+    const t = new PdfTable({
+      company: this.#company?.name, title: "كشف حساب",
+      info: [["الاسم", customer.name], ["رقم الحساب", `#${customer.account_no}`], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
+        ["الرصيد الحالي", bal > 0 ? `${Fmt.money(bal)} مطلوب` : bal < 0 ? `${Fmt.money(-bal)} له` : "0 ₪"], ["آخر قراءة", Fmt.num(customer.last_value)]],
+      columns: [{ label: "التاريخ", width: 2 }, { label: "البيان", width: 4.4 }, { label: "عليه", width: 1.6, align: "left" }, { label: "له", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
+    });
+    let run = 0;
+    for (const r of ledger) {
+      run += Number(r.amount);
+      const p = r.kind === "payment" ? pay[r.ref_id] : null;
+      const desc = r.kind === "invoice" || r.kind === "adjustment" ? r.note : `${KIND[r.kind]}${p ? " · " + M_[p.method] : ""}`;
+      t.row([Fmt.date(r.created_at), desc,
+        r.amount > 0 ? { text: Fmt.money(r.amount), color: PdfTable.colors.red } : "",
+        r.amount < 0 ? { text: Fmt.money(-r.amount), color: PdfTable.colors.green } : "",
+        { text: Fmt.money(run), weight: 700 }]);
+    }
+    t.row(["", "الرصيد النهائي", "", "", { text: Fmt.money(run), weight: 700 }], { bold: true, fill: "#FFF4DC" });
+    if (this.#settings?.transfer_number) t.note(`للتحويل: ${this.#settings.transfer_number} ${this.#settings.transfer_label ?? ""}`);
+    return t.toFile(`كشف-${customer.account_no}-${Fmt.isoDate()}.pdf`);
+  }
+
+  /** مشاركة (واتساب عبر قائمة المشاركة) أو تنزيل */
+  static async share(file, title) {
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title });
+      return "shared";
+    }
+    downloadFile(file);
+    return "downloaded";
+  }
+}
+
+export function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/** تحميل مكتبة من vendor/ عند الحاجة بس */
+const loading = {};
+export function loadScript(src, ready) {
+  if (ready()) return Promise.resolve();
+  loading[src] ??= new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => { delete loading[src]; reject(new Error("تعذّر تحميل المكتبة")); };
+    document.head.append(s);
+  });
+  return loading[src];
+}

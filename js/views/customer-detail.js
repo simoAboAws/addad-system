@@ -1,0 +1,198 @@
+// تفاصيل الزبون: الرصيد، الالتزام، العمليات، الحركات (الدفتر)، القراءات وتعديلاتها
+import { h, icon, mount } from "../core/dom.js";
+import { Fmt } from "../core/format.js";
+import { Toast, Modal, statusBadge, balanceText, COMPLIANCE, METHODS, emptyState, spinner, badge } from "../ui/components.js";
+import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders } from "./actions.js";
+import { StatementPdf } from "../core/pdf.js";
+
+const KIND = {
+  invoice: "فاتورة", payment: "دفعة", new_sub_fee: "رسوم اشتراك جديد", adjustment: "تسوية تعديل قراءة",
+  opening_balance: "رصيد افتتاحي", reversal: "إلغاء دفعة",
+};
+
+export class CustomerDetail {
+  #app;
+  #id;
+  #el;
+  #onBack;
+  #tab = "ledger";
+  #data = null;
+  #loading = false;
+
+  constructor(app, id, { onBack }) {
+    this.#app = app;
+    this.#id = id;
+    this.#onBack = onBack;
+    this.#el = h("div", { class: "detail" });
+    // بعد ما تتزامن عملية لهالزبون، نعيد تحميل الحركات
+    this.#onSynced = (e) => { if (e.detail.item.customer_id === this.#id) setTimeout(() => this.#load(), 300); };
+    app.outbox.addEventListener("synced", this.#onSynced);
+    this.update();
+    this.#load();
+  }
+
+  #onSynced;
+
+  get element() { return this.#el; }
+  get #c() { return this.#app.store.customer(this.#id); }
+
+  async #load() {
+    const { api } = this.#app;
+    this.#loading = true;
+    try {
+      const [ledger, readings, edits, payments, disc] = await Promise.all([
+        api.select("ledger", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: true })),
+        api.select("readings", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(30), "*, cycles(number, scheduled_date)"),
+        api.select("reading_edits", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false })),
+        api.select("payments", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(50)),
+        api.select("disconnections", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(10)),
+      ]);
+      this.#data = { ledger, readings, edits, payments, disc };
+    } catch (e) {
+      this.#data = { error: e.network ? "التفاصيل الكاملة بحاجة نت" : e.message };
+    }
+    this.#loading = false;
+    this.update();
+  }
+
+  update() {
+    const c = this.#c;
+    if (!c) { mount(this.#el, emptyState("الزبون غير موجود", "users")); return; }
+    const { store } = this.#app;
+    const comp = COMPLIANCE[c.compliance];
+    const canPay = store.can("payments") && store.writable;
+    const head = h("div", { class: "detail__head" },
+      h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
+      h("div", { class: "detail__title" },
+        h("h2", {}, c.name, c.is_special ? " ⭐" : ""),
+        h("p", { class: "muted" }, `حساب رقم ${c.account_no}`, c.meter_no ? ` · عداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
+      statusBadge(c));
+
+    const balance = h("div", { class: "balance-card" },
+      h("div", {}, h("span", { class: "muted", text: "الرصيد الحالي" }), h("div", { class: "balance-card__value" }, balanceText(c.balance))),
+      h("div", { class: "balance-card__meta" },
+        comp && h("span", { text: `${comp.dot} ${comp.label}` }),
+        c.late_days > 0 && h("span", { class: "text-danger", text: `متأخر ${c.late_days} يوم` }),
+        c._pending && h("span", { class: "text-warn", text: "في عمليات بانتظار المزامنة" })));
+
+    const actions = h("div", { class: "detail__actions" },
+      canPay && h("button", { class: "btn btn--primary", on: { click: () => openPaymentModal(this.#app, c) } }, icon("wallet", 18), h("span", { text: "تسجيل دفعة" })),
+      store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: c.read_this_cycle ? "القراءة" : "إدخال قراءة" })),
+      h("button", { class: "btn btn--ghost", on: { click: () => this.#statement() } }, icon("share", 18), h("span", { text: "كشف PDF" })),
+      c.phone && h("a", { class: "btn btn--ghost", href: `tel:${c.phone}` }, icon("phone", 18), h("span", { text: "اتصال" })),
+      store.isAdmin && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير" })),
+      store.can("customers") && store.writable && h("button", { class: "btn btn--ghost", on: { click: () => openCustomerForm(this.#app, c) } }, icon("edit", 18), h("span", { text: "تعديل" })),
+      store.isAdmin && store.writable && c.status !== "archived" && h("button", { class: `btn ${c.status === "disconnected" ? "btn--ok" : "btn--danger-ghost"}`, on: { click: () => toggleConnection(this.#app, c).then(() => this.#load()) } },
+        icon("power", 18), h("span", { text: c.status === "disconnected" ? "إعادة توصيل" : "فصل" })),
+      store.isAdmin && store.writable && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })));
+
+    const tabs = h("div", { class: "tabs", attrs: { role: "tablist" } },
+      [["ledger", "الحركات"], ["readings", "القراءات"], ["info", "معلومات"]].map(([id, label]) =>
+        h("button", { class: `tabs__btn ${this.#tab === id ? "is-active" : ""}`, text: label, attrs: { role: "tab" }, on: { click: () => { this.#tab = id; this.update(); } } })));
+
+    mount(this.#el, head, balance, actions, tabs, h("div", { class: "detail__body" }, this.#body(c)));
+  }
+
+  #body(c) {
+    if (this.#tab === "info") return this.#info(c);
+    if (!this.#data) return h("div", { class: "center-pad" }, spinner());
+    if (this.#data.error) return h("p", { class: "muted center-pad", text: this.#data.error });
+    return this.#tab === "ledger" ? this.#ledger() : this.#readings(c);
+  }
+
+  #ledger() {
+    const rows = this.#data.ledger;
+    if (!rows.length) return emptyState("ما في حركات", "receipt");
+    let run = 0;
+    const withBal = rows.map((r) => { run += Number(r.amount); return { ...r, run }; }).reverse();
+    const pay = Object.fromEntries(this.#data.payments.map((p) => [p.id, p]));
+    return h("ul", { class: "ledger" }, withBal.map((r) => {
+      const p = r.kind === "payment" ? pay[r.ref_id] : null;
+      return h("li", { class: `ledger__row ledger__row--${r.kind}` },
+        h("div", { class: "ledger__info" },
+          h("strong", { text: r.kind === "invoice" || r.kind === "adjustment" ? r.note : KIND[r.kind] }),
+          h("span", { class: "muted", text: [Fmt.dateTime(r.created_at), p && METHODS[p.method], p?.reference, p?.reversed && "ملغاة", r.kind !== "invoice" && r.kind !== "adjustment" && r.note !== KIND[r.kind] ? r.note : null].filter(Boolean).join(" · ") })),
+        h("span", { class: `ledger__amt ${r.amount < 0 ? "amount--credit" : "amount--debt"}`, text: Fmt.money(r.amount, true) }),
+        h("span", { class: "ledger__bal muted", text: Fmt.money(r.run) }),
+        p && !p.reversed && this.#app.store.isAdmin && this.#app.store.writable && h("button", {
+          class: "icon-btn icon-btn--sm", attrs: { title: "إلغاء الدفعة", "aria-label": "إلغاء الدفعة" },
+          on: { click: () => this.#reversePayment(p) },
+        }, icon("x", 16)));
+    }));
+  }
+
+  #readings(c) {
+    const { readings, edits } = this.#data;
+    if (!readings.length) return emptyState("لسا ما في قراءات", "gauge");
+    const { store } = this.#app;
+    const latestId = readings[0]?.id;
+    return h("ul", { class: "readings" }, readings.map((r) => {
+      const rEdits = edits.filter((e) => e.reading_id === r.id);
+      const canEdit = r.id === latestId && store.can("readings") && store.writable && (store.isAdmin || !c.current_locked || r.cycle_id !== c.current_cycle_id);
+      return h("li", { class: "readings__row" },
+        h("div", { class: "readings__main" },
+          h("strong", { text: `دورة ${r.cycles?.number ?? "?"}` }),
+          h("span", { class: "muted", text: Fmt.dayDate(r.created_at) })),
+        h("div", { class: "readings__vals" },
+          h("span", { text: `${Fmt.num(r.previous_value)} ← ${Fmt.num(r.value)}` }),
+          h("span", { class: "muted", text: `استهلاك ${Fmt.num(r.consumption)} × ${Fmt.num(r.price)}` })),
+        h("div", { class: "readings__bill" },
+          h("strong", { text: Fmt.money(r.final_amount) }),
+          r.min_applied && badge("حد أدنى", "info"), r.abnormal && badge("غريب", "warn"), r.meter_change && badge("تبديل عداد", "muted"), r.edited && badge("معدّلة", "warn")),
+        canEdit && h("button", { class: "icon-btn", attrs: { "aria-label": "تعديل القراءة", title: "تعديل" }, on: { click: () => openEditReading(this.#app, c, r) } }, icon("edit", 18)),
+        rEdits.length > 0 && h("ul", { class: "readings__edits" }, rEdits.map((e) => h("li", { class: "muted",
+          text: `${Fmt.dateTime(e.created_at)}: ${Fmt.num(e.old_value)} ← ${Fmt.num(e.new_value)} (${Fmt.money(e.old_final)} ← ${Fmt.money(e.new_final)}). السبب: ${e.reason}` }))));
+    }));
+  }
+
+  #info(c) {
+    const row = (k, v) => v || v === 0 ? h("div", { class: "kv" }, h("span", { class: "muted", text: k }), h("span", { text: String(v) })) : null;
+    const disc = this.#data?.disc ?? [];
+    return h("div", { class: "stack" },
+      row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
+      row("ترتيب الجولة", c.route_order), row("القراءة الأولى", Fmt.num(c.initial_reading)),
+      row("معدّل الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
+      row("تاريخ الإضافة", Fmt.date(c.created_at)), row("ملاحظات", c.notes),
+      disc.length > 0 && h("div", {}, h("h4", { text: "سجل الفصل والتوصيل" }),
+        h("ul", { class: "simple-list" }, disc.map((d) => h("li", { text: `${Fmt.dateTime(d.created_at)} · ${d.action === "disconnect" ? "فصل" : "توصيل"}${d.note ? " · " + d.note : ""}` })))));
+  }
+
+  async #statement() {
+    const c = this.#c;
+    if (!this.#data?.ledger) {
+      Toast.error(this.#data?.error ?? "استنى تحميل الحركات");
+      return;
+    }
+    try {
+      const pdf = new StatementPdf(this.#app.store.state.company, this.#app.store.state.settings);
+      const file = await pdf.build(c, this.#data.ledger, this.#data.payments);
+      await StatementPdf.share(file, `كشف حساب ${c.name}`);
+    } catch (e) {
+      if (e?.name !== "AbortError") Toast.error(`تعذّر إنشاء الكشف: ${e.message}`);
+    }
+  }
+
+  async #reversePayment(p) {
+    const reason = await Modal.prompt({ title: `إلغاء دفعة ${Fmt.money(p.amount)}`, label: "سبب الإلغاء (إجباري)", confirmText: "إلغاء الدفعة" });
+    if (!reason) return;
+    try {
+      await this.#app.api.rpc("reverse_payment", { p_payment: p.id, p_reason: reason });
+      await this.#app.store.refreshCustomer(this.#id);
+      await this.#load();
+      Toast.ok("انلغت الدفعة بقيد عكسي");
+    } catch (e) { Toast.error(e.message); }
+  }
+
+  async #archive(c) {
+    const archiving = c.status !== "archived";
+    if (archiving && !(await Modal.confirm({ title: "أرشفة الزبون", text: "الزبون المؤرشف بيختفي من الجولة والقوائم، وحسابه بيضل محفوظ. ما بينحسب من حد الباقة.", confirmText: "أرشفة" }))) return;
+    try {
+      await this.#app.api.rpc("set_customer_status", { p_customer: c.id, p_action: archiving ? "archive" : "unarchive" });
+      await this.#app.store.refreshCustomer(c.id);
+    } catch (e) { Toast.error(e.message); }
+  }
+
+  destroy() {
+    this.#app.outbox.removeEventListener("synced", this.#onSynced);
+  }
+}

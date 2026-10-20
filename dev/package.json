@@ -1,0 +1,12 @@
+{
+  "name": "addad-dev",
+  "private": true,
+  "description": "أدوات التجربة المحلية فقط (مش جزء من الموقع)",
+  "type": "module",
+  "devDependencies": {
+    "deno": "2.5.6",
+    "jsonwebtoken": "9.0.2",
+    "pg": "8.16.3",
+    "playwright": "1.56.1"
+  }
+}

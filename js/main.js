@@ -1,0 +1,212 @@
+// نقطة البداية: تطبيق «عدّاد»
+import { Api } from "./core/api.js";
+import { LocalDb } from "./core/localdb.js";
+import { Store } from "./core/store.js";
+import { Outbox } from "./core/outbox.js";
+import { Router } from "./core/router.js";
+import { h, mount } from "./core/dom.js";
+import { Shell } from "./ui/shell.js";
+import { Toast } from "./ui/components.js";
+import { LoginView } from "./views/login.js";
+import { DashboardView } from "./views/dashboard.js";
+import { CustomersView } from "./views/customers.js";
+import { RoundView } from "./views/round.js";
+import { MessagesView } from "./views/messages.js";
+import { ReportsView } from "./views/reports.js";
+import { SettingsView } from "./views/settings.js";
+import { StaffView } from "./views/staff.js";
+import { NotificationsView } from "./views/notifications.js";
+import { MoreView } from "./views/more.js";
+import { OutboxView } from "./views/outbox.js";
+import { PlatformView } from "./views/platform.js";
+import { ExpensesView } from "./views/expenses.js";
+import { LossView } from "./views/loss.js";
+
+class App {
+  root = document.getElementById("app");
+  api;
+  db = new LocalDb();
+  store;
+  outbox;
+  router = new Router();
+  shell = null;
+  #unsubRealtime = null;
+  #started = false;
+  #routesAdded = false;
+
+  async start() {
+    this.#registerServiceWorker();
+    try {
+      this.api = new Api();
+    } catch (e) {
+      mount(this.root, h("div", { class: "fatal" }, h("p", { text: "تعذّر تحميل التطبيق. تأكد من الاتصال وحدّث الصفحة." })));
+      return;
+    }
+    this.store = new Store(this.api, this.db);
+    this.outbox = new Outbox(this.api, this.db);
+    this.#wireOutbox();
+
+    const session = await this.api.session();
+    if (session?.user) await this.enter(session.user);
+    else this.showLogin();
+
+    // تحديث خفيف لما يرجع التطبيق للواجهة
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && navigator.onLine && this.shell) this.store.refresh().catch(() => {});
+    });
+    this.api.onAuthChange((event) => {
+      if (event === "SIGNED_OUT" && this.shell) this.showLogin();
+    });
+  }
+
+  showLogin() {
+    this.shell?.destroy();
+    this.shell = null;
+    this.#unsubRealtime?.();
+    const view = new LoginView(this, async (session) => { await this.enter(session.user, true); });
+    mount(this.root, view.render());
+    if (location.hash) history.replaceState(null, "", location.pathname);
+  }
+
+  async enter(user, fresh = false) {
+    const hasCache = await this.store.init(user);
+    await this.outbox.load(user.id);
+    if (navigator.onLine !== false || !hasCache) {
+      try {
+        await this.store.refresh();
+      } catch (e) {
+        if (e.code === "auth") { await this.logout(); Toast.error(e.message); return; }
+        if (!hasCache) {
+          mount(this.root, h("div", { class: "fatal" },
+            h("p", { text: e.network ? "ما في اتصال بالإنترنت. أول دخول لازم يكون مع نت." : `تعذّر تحميل بيانات الحساب: ${e.message}` }),
+            h("button", { class: "btn btn--primary", text: "إعادة المحاولة", on: { click: () => location.reload() } }),
+            h("button", { class: "btn btn--ghost", text: "تسجيل الخروج", on: { click: () => this.logout() } })));
+          return;
+        }
+      }
+    }
+    const p = this.store.profile;
+    if (!p?.active) { await this.logout(); Toast.error("الحساب موقوف"); return; }
+
+    this.shell = new Shell(this);
+    mount(this.root, this.shell.element);
+    this.#routes();
+    if (fresh) this.router.go(this.homePath(), { replace: true });
+    if (!this.#started) { this.#started = true; this.router.start(); } else this.router.resolve();
+
+    this.outbox.sync();
+    if (this.store.isAdmin) {
+      this.#unsubRealtime = this.api.subscribeNotifications(p.company_id, (n) => this.#onNotification(n));
+      this.api.rpc("check_overdue").catch(() => {});
+    }
+  }
+
+  /** إعادة بناء القوائم (مثلاً بعد تفعيل ميزة من الإعدادات) */
+  remountShell() {
+    this.shell?.destroy();
+    this.shell = new Shell(this);
+    mount(this.root, this.shell.element);
+    this.router.resolve();
+  }
+
+  homePath() {
+    if (this.store.isPlatform) return "/platform";
+    if (this.store.isAdmin) return "/";
+    return "/round";
+  }
+
+  #routes() {
+    const r = this.router;
+    const s = this.store;
+    const show = (View, title, guard = () => true) => (params) => {
+      if (!this.shell) return;
+      if (!guard()) return r.go(this.homePath(), { replace: true });
+      const view = new View(this, params);
+      this.shell.setView(view, typeof title === "function" ? title(params) : title);
+    };
+    const admin = () => s.isAdmin;
+    const company = () => !s.isPlatform;
+    if (this.#routesAdded) return;
+    this.#routesAdded = true;
+    r.add("/", show(DashboardView, "الرئيسية", () => s.isAdmin || (r.go(this.homePath(), { replace: true }), false)))
+      .add("/round", show(RoundView, "جولة القراءات", company))
+      .add("/round/:id", show(RoundView, "جولة القراءات", company))
+      .add("/customers", show(CustomersView, "الزبائن", () => s.isAdmin || s.can("customers") || s.can("payments")))
+      .add("/customer/:id", show(CustomersView, "الزبائن", () => s.isAdmin || s.can("customers") || s.can("payments")))
+      .add("/messages", show(MessagesView, "مركز الرسائل", admin))
+      .add("/reports", show(ReportsView, "التقارير", () => s.isAdmin || s.can("export")))
+      .add("/settings", show(SettingsView, "الإعدادات", admin))
+      .add("/staff", show(StaffView, "الموظفين", admin))
+      .add("/notifications", show(NotificationsView, "الإشعارات", admin))
+      .add("/expenses", show(ExpensesView, "المصاريف", () => s.isAdmin && s.features.expenses))
+      .add("/loss", show(LossView, "كشف الفاقد", () => s.isAdmin && s.features.loss))
+      .add("/outbox", show(OutboxView, "المزامنة", company))
+      .add("/more", show(MoreView, "المزيد"))
+      .add("/platform", show(PlatformView, "الشركات", () => s.isPlatform));
+  }
+
+  #wireOutbox() {
+    this.outbox.addEventListener("synced", async ({ detail: { item, result } }) => {
+      if (result?.status === "conflict") {
+        Toast.show(`تعارض بقراءة ${item.label}: القراءة المسجّلة ${result.reading.value}. انبعت للمدير يراجعها.`, { type: "warn", timeout: 7000 });
+      }
+      if (item.customer_id) this.store.refreshCustomer(item.customer_id).catch(() => {});
+    });
+    this.outbox.addEventListener("failed", ({ detail: { item, error } }) => {
+      Toast.error(`${item.label}: ${error.message}`);
+      if (item.customer_id) this.store.refreshCustomer(item.customer_id).catch(() => {});
+    });
+  }
+
+  #onNotification(n) {
+    if (!n || n.read_at) return;
+    this.store.setState({ unread: (this.store.state.unread ?? 0) + 1 });
+    const important = ["reading_edit", "payment", "readings_complete", "overdue", "sms_failed", "conflict", "abnormal"];
+    if (important.includes(n.kind)) {
+      Toast.show(`${n.title}${n.body ? " — " + n.body : ""}`, { type: n.kind === "sms_failed" || n.kind === "conflict" ? "warn" : "info", timeout: 6000 });
+    }
+    this.dispatchNotification?.(n);
+  }
+
+  async logout() {
+    if (this.outbox.pendingCount > 0) {
+      const { Modal } = await import("./ui/components.js");
+      const ok = await Modal.confirm({
+        title: "في عمليات ما تزامنت",
+        text: `في ${this.outbox.pendingCount} عملية لسا ما وصلت للسيرفر. إذا طلعت هلأ رح يضلّوا محفوظين على هالجهاز ويتزامنوا لما ترجع تدخل بنفس الحساب.`,
+        confirmText: "تسجيل الخروج", danger: true,
+      });
+      if (!ok) return;
+    }
+    this.#unsubRealtime?.();
+    await this.api.signOut();
+    await this.store.clear();
+    this.showLogin();
+  }
+
+  toggleTheme() {
+    const root = document.documentElement;
+    const current = root.getAttribute("data-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const next = current === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("addad.theme", next); } catch { /* */ }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#07152A" : "#0B1F3A");
+  }
+
+  #registerServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      reg.addEventListener("updatefound", () => {
+        const w = reg.installing;
+        w?.addEventListener("statechange", () => {
+          if (w.state === "installed" && navigator.serviceWorker.controller) {
+            Toast.show("في نسخة جديدة من عدّاد", { timeout: 0, action: { label: "تحديث", run: () => location.reload() } });
+          }
+        });
+      });
+    }).catch(() => {});
+  }
+}
+
+const app = new App();
+window.addEventListener("DOMContentLoaded", () => app.start());

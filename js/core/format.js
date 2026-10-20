@@ -1,0 +1,87 @@
+// تنسيق الأرقام والتواريخ (أرقام إنجليزية 123)
+
+const DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const MONTHS = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"];
+
+export class Fmt {
+  static #num = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3, useGrouping: false });
+  static #money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
+  static DAYS = DAYS;
+  static MONTHS = MONTHS;
+
+  static num(x) {
+    if (x === null || x === undefined || x === "") return "—";
+    return Fmt.#num.format(Number(x));
+  }
+
+  /** 25 → "25 ₪"، -10 → "-10 ₪" */
+  static money(x, withSign = false) {
+    if (x === null || x === undefined) return "—";
+    const n = Number(x);
+    const s = Fmt.#money.format(Math.abs(n));
+    const sign = n < 0 ? "-" : withSign && n > 0 ? "+" : "";
+    return `${sign}${s} ₪`;
+  }
+
+  /** قيمة خام بدون فواصل (للحقول والرسائل) */
+  static plain(x) {
+    return String(Math.round(Number(x) * 1000) / 1000);
+  }
+
+  static date(d) {
+    if (!d) return "—";
+    const x = d instanceof Date ? d : new Date(d);
+    return `${x.getDate()}/${x.getMonth() + 1}/${x.getFullYear()}`;
+  }
+
+  static shortDate(d) {
+    if (!d) return "—";
+    const x = d instanceof Date ? d : new Date(d);
+    return `${x.getDate()}/${x.getMonth() + 1}`;
+  }
+
+  static dayDate(d) {
+    if (!d) return "—";
+    const x = typeof d === "string" && d.length === 10 ? new Date(d + "T12:00:00") : new Date(d);
+    return `${DAYS[x.getDay()]} ${x.getDate()}/${x.getMonth() + 1}`;
+  }
+
+  static time(d) {
+    const x = new Date(d);
+    return `${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`;
+  }
+
+  static dateTime(d) {
+    if (!d) return "—";
+    return `${Fmt.date(d)} ${Fmt.time(d)}`;
+  }
+
+  static ago(d) {
+    if (!d) return "";
+    const s = (Date.now() - new Date(d).getTime()) / 1000;
+    if (s < 60) return "هلأ";
+    if (s < 3600) return `قبل ${Math.floor(s / 60)} د`;
+    if (s < 86400) return `قبل ${Math.floor(s / 3600)} س`;
+    const days = Math.floor(s / 86400);
+    return days === 1 ? "مبارح" : `قبل ${days} يوم`;
+  }
+
+  static percent(a, b) {
+    if (!b) return "0%";
+    return `${Math.round((a / b) * 100)}%`;
+  }
+
+  static isoDate(d = new Date()) {
+    const x = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return x.toISOString().slice(0, 10);
+  }
+
+  /** يحوّل الأرقام العربية/الفارسية لإنجليزية */
+  static digits(s) {
+    return String(s ?? "")
+      .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660))
+      .replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0))
+      .replace(/[٫,]/g, ".");
+  }
+}
