@@ -62,6 +62,13 @@ create table if not exists public.company_settings (
   updated_at        timestamptz not null default now()
 );
 
+-- الحد الأدنى (قرار المستخدم 20/10): إذا الاستهلاك ≤ min_kwh كيلو → الزبون بيدفع min_amount ثابت،
+-- غير هيك → الاستهلاك × سعر الكيلو. (subscription_fee و min_ratio قديمين وما عاد ينستخدموا)
+alter table public.company_settings add column if not exists min_kwh numeric(10,3) not null default 0.7;
+alter table public.company_settings add column if not exists min_amount numeric(10,2) not null default 25;
+-- شعار الشركة (صورة صغيرة data:image، بتظهر بالتطبيق والكشوفات، مش بالرسائل)
+alter table public.companies add column if not exists logo text;
+
 create table if not exists public.price_history (
   id               uuid primary key default gen_random_uuid(),
   company_id       uuid not null references public.companies(id) on delete cascade,
@@ -72,6 +79,8 @@ create table if not exists public.price_history (
   effective_from   timestamptz not null default now(),
   created_by       uuid
 );
+alter table public.price_history add column if not exists min_kwh numeric(10,3) not null default 0.7;
+alter table public.price_history add column if not exists min_amount numeric(10,2) not null default 25;
 create index if not exists price_history_company_idx on public.price_history(company_id, effective_from desc);
 
 create table if not exists public.customers (
@@ -92,6 +101,9 @@ create table if not exists public.customers (
   unique (company_id, account_no)
 );
 create index if not exists customers_company_idx on public.customers(company_id);
+-- رقم الهوية: ثابت وما بيتكرر داخل الشركة
+alter table public.customers add column if not exists national_id text not null default '';
+create unique index if not exists customers_national_id_uniq on public.customers(company_id, national_id) where national_id <> '';
 
 create table if not exists public.cycles (
   id             uuid primary key default gen_random_uuid(),
@@ -349,11 +361,15 @@ create or replace function public.round_half_down(x numeric) returns numeric
 language sql immutable as $$ select ceil(x - 0.5) $$;
 
 -- حساب الفاتورة. بيرجع: actual, min_amount, final, min_applied
-create or replace function public.calc_bill(p_consumption numeric, p_price numeric, p_sub_fee numeric, p_ratio numeric)
+-- الاستهلاك ≤ حد الكيلو → المبلغ الثابت. غير هيك → الاستهلاك × السعر، وبعدين التقريب (0.50 بينزل)
+drop function if exists public.calc_bill(numeric, numeric, numeric, numeric);
+create function public.calc_bill(p_consumption numeric, p_price numeric, p_min_kwh numeric, p_min_amount numeric)
 returns table(actual numeric, min_amount numeric, final numeric, min_applied boolean)
 language sql immutable as $$
-  select a, m, round_half_down(greatest(a, m)), m > a
-  from (select p_consumption * p_price as a, p_sub_fee * p_ratio as m) s
+  select a, p_min_amount,
+         case when p_consumption <= p_min_kwh then round_half_down(p_min_amount) else round_half_down(a) end,
+         p_consumption <= p_min_kwh
+  from (select round(p_consumption * p_price, 4) as a) s
 $$;
 
 -- الأسعار السارية بلحظة معيّنة
@@ -382,7 +398,7 @@ $$;
 
 -- رقم بدون أصفار زايدة: 1430.500 → 1430.5
 create or replace function public.fmt_num(x numeric) returns text
-language sql immutable as $$ select trim_scale(round(x, 3))::text $$;
+language sql immutable as $$ select trim_scale(round(x, 2))::text $$;
 
 -- تعبئة القالب. سطر فيه {الدين_السابق} بينحذف إذا ما في دين.
 create or replace function public.render_template(tpl text, vars jsonb) returns text
@@ -443,8 +459,9 @@ end $$;
 create or replace function public.audit_row() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
-  b jsonb := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) end;
-  a jsonb := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) end;
+  -- الشعار صورة كبيرة، ما منكرره بالسجل
+  b jsonb := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) - 'logo' end;
+  a jsonb := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) - 'logo' end;
   cid uuid;
 begin
   if tg_table_name = 'companies' then cid := coalesce(new.id, old.id);
@@ -516,8 +533,8 @@ create or replace function public.company_defaults() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   insert into company_settings(company_id) values (new.id) on conflict do nothing;
-  insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, effective_from)
-  select new.id, price_general, price_special, subscription_fee, min_ratio, '2000-01-01'
+  insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, min_kwh, min_amount, effective_from)
+  select new.id, price_general, price_special, subscription_fee, min_ratio, min_kwh, min_amount, '2000-01-01'
   from company_settings where company_id = new.id
   and not exists (select 1 from price_history where company_id = new.id);
   return new;
@@ -674,7 +691,7 @@ begin
   select * into s from company_settings where company_id = cid;
   ph := price_at(cid, now());
   pr := case when cust.is_special then ph.price_special else ph.price_general end;
-  select * into bill from calc_bill(cons, pr, ph.subscription_fee, ph.min_ratio);
+  select * into bill from calc_bill(cons, pr, ph.min_kwh, ph.min_amount);
 
   select avg(consumption) into avg_cons from (
     select consumption from readings where customer_id = p_customer order by created_at desc limit 4) x;
@@ -744,7 +761,7 @@ begin
   -- نفس السعر والحد الأدنى المحفوظين وقت القراءة
   select ph2.* into ph from price_history ph2 where ph2.company_id = cid and ph2.effective_from <= r.created_at
     order by ph2.effective_from desc limit 1;
-  select * into bill from calc_bill(cons, r.price, ph.subscription_fee, ph.min_ratio);
+  select * into bill from calc_bill(cons, r.price, ph.min_kwh, ph.min_amount);
   diff := bill.final - r.final_amount;
 
   insert into reading_edits(company_id, reading_id, customer_id, old_value, new_value, old_final, new_final, reason, edited_by)
@@ -834,15 +851,22 @@ declare cid uuid; c customers; s company_settings; acc int; opening numeric;
 begin
   cid := require_perm('customers');
   if coalesce(trim(p ->> 'name'), '') = '' then perform fail('اسم الزبون إجباري', 'invalid'); end if;
+  if coalesce(trim(p ->> 'national_id'), '') <> '' then
+    if trim(p ->> 'national_id') !~ '^[0-9]{9}$' then perform fail('رقم الهوية لازم يكون 9 أرقام', 'invalid'); end if;
+    if exists (select 1 from customers where company_id = cid and national_id = trim(p ->> 'national_id')
+               and id is distinct from nullif(p ->> 'id', '')::uuid) then
+      perform fail('رقم الهوية مسجّل لزبون ثاني', 'duplicate');
+    end if;
+  end if;
 
   if p ->> 'id' is null then
     acc := coalesce((p ->> 'account_no')::int, (select coalesce(max(account_no), 0) + 1 from customers where company_id = cid));
     if exists (select 1 from customers where company_id = cid and account_no = acc) then
       perform fail('رقم الحساب مستخدم لزبون ثاني', 'duplicate');
     end if;
-    insert into customers(company_id, account_no, name, phone, meter_no, address, is_special, route_order,
+    insert into customers(company_id, account_no, name, national_id, phone, meter_no, address, is_special, route_order,
                           initial_reading, notes, created_by)
-    values (cid, acc, trim(p ->> 'name'), coalesce(trim(p ->> 'phone'), ''), coalesce(trim(p ->> 'meter_no'), ''),
+    values (cid, acc, trim(p ->> 'name'), coalesce(trim(p ->> 'national_id'), ''), coalesce(trim(p ->> 'phone'), ''), coalesce(trim(p ->> 'meter_no'), ''),
             coalesce(trim(p ->> 'address'), ''), coalesce((p ->> 'is_special')::boolean, false),
             coalesce((p ->> 'route_order')::int, acc), coalesce((p ->> 'initial_reading')::numeric, 0),
             coalesce(p ->> 'notes', ''), auth.uid())
@@ -865,6 +889,7 @@ begin
     end if;
     update customers set
       name = trim(p ->> 'name'),
+      national_id = coalesce(trim(p ->> 'national_id'), national_id),
       phone = coalesce(trim(p ->> 'phone'), phone),
       meter_no = coalesce(trim(p ->> 'meter_no'), meter_no),
       address = coalesce(trim(p ->> 'address'), address),
@@ -983,6 +1008,8 @@ begin
     price_special     = coalesce((p ->> 'price_special')::numeric, price_special),
     subscription_fee  = coalesce((p ->> 'subscription_fee')::numeric, subscription_fee),
     min_ratio         = coalesce((p ->> 'min_ratio')::numeric, min_ratio),
+    min_kwh           = coalesce((p ->> 'min_kwh')::numeric, min_kwh),
+    min_amount        = coalesce((p ->> 'min_amount')::numeric, min_amount),
     new_sub_fee       = coalesce((p ->> 'new_sub_fee')::numeric, new_sub_fee),
     transfer_number   = coalesce(p ->> 'transfer_number', transfer_number),
     transfer_label    = coalesce(p ->> 'transfer_label', transfer_label),
@@ -999,9 +1026,9 @@ begin
   if not exists (select 1 from price_history ph where ph.company_id = cid
                  and ph.effective_from = (select max(effective_from) from price_history where company_id = cid)
                  and ph.price_general = s.price_general and ph.price_special = s.price_special
-                 and ph.subscription_fee = s.subscription_fee and ph.min_ratio = s.min_ratio) then
-    insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, created_by)
-    values (cid, s.price_general, s.price_special, s.subscription_fee, s.min_ratio, auth.uid());
+                 and ph.min_kwh = s.min_kwh and ph.min_amount = s.min_amount) then
+    insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, min_kwh, min_amount, created_by)
+    values (cid, s.price_general, s.price_special, s.subscription_fee, s.min_ratio, s.min_kwh, s.min_amount, auth.uid());
   end if;
   return jsonb_build_object('status', 'ok', 'settings', to_jsonb(s));
 end $$;
@@ -1176,6 +1203,18 @@ begin
     difference = excluded.difference, note = excluded.note, closed_by = excluded.closed_by, created_at = now()
   returning * into rec;
   return jsonb_build_object('status', 'ok', 'closing', to_jsonb(rec));
+end $$;
+
+-- شعار الشركة: مدير الشركة لشركته، أو مطوّر المنصة لأي شركة. null = حذف الشعار
+create or replace function public.set_company_logo(p_company uuid, p_logo text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (is_platform_admin() or is_company_admin(p_company)) then perform fail('ما عندك صلاحية', 'forbidden'); end if;
+  if p_logo is not null and (p_logo !~ '^data:image/(png|jpeg|webp);base64,' or length(p_logo) > 300000) then
+    perform fail('الصورة لازم تكون PNG أو JPG وحجمها صغير', 'invalid');
+  end if;
+  update companies set logo = p_logo where id = p_company;
+  return jsonb_build_object('status', 'ok');
 end $$;
 
 -- ------------------------------------------------------------

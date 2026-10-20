@@ -21,11 +21,16 @@ do $$ begin
   assert round_half_down(24.50) = 24, '24.50';
   assert round_half_down(30.49) = 30, '30.49';
   assert round_half_down(30.51) = 31, '30.51';
-  assert (select final from calc_bill(20,1,35,0.7)) = 24, 'ex 20';
-  assert (select final from calc_bill(25,1,35,0.7)) = 25, 'ex 25';
-  assert (select final from calc_bill(30,1,35,0.7)) = 30, 'ex 30';
-  assert (select final from calc_bill(30.51,1,35,0.7)) = 31, 'ex 30.51';
-  assert (select min_applied from calc_bill(20,1,35,0.7)), 'min applied';
+  -- الحد الأدنى: ≤ 0.7 كيلو → 25 ₪ ثابت، غير هيك الاستهلاك × السعر (سعر 35)
+  assert (select final from calc_bill(0.2,35,0.7,25)) = 25, 'min 0.2';
+  assert (select final from calc_bill(0.7,35,0.7,25)) = 25, 'min exactly 0.7';
+  assert (select min_applied from calc_bill(0.7,35,0.7,25)), 'min applied at 0.7';
+  assert (select final from calc_bill(0.72,35,0.7,25)) = 25, '0.72*35=25.2 → 25';
+  assert (select not min_applied from calc_bill(0.72,35,0.7,25)), 'no min above 0.7';
+  assert (select final from calc_bill(1,35,0.7,25)) = 35, '1 kWh';
+  -- التقريب: 7.50 → 7 و 7.51 → 8
+  assert (select final from calc_bill(7.5,1,0.7,25)) = 7, '7.50 → 7';
+  assert (select final from calc_bill(7.51,1,0.7,25)) = 8, '7.51 → 8';
 end $$;
 
 -- كمدير الشركة
@@ -39,6 +44,15 @@ do $$ begin
   perform save_customer('{"name":"رابع"}');
   raise exception 'limit not enforced';
 exception when others then assert sqlerrm like '%الأقصى%', sqlerrm; end $$;
+select save_customer(jsonb_build_object('id',(select id from customers where name='محمد'),'name','محمد','national_id','123456782'));
+do $$ begin
+  perform save_customer(jsonb_build_object('id',(select id from customers where name='خالد'),'name','خالد','national_id','123456782'));
+  raise exception 'duplicate id allowed';
+exception when others then assert sqlerrm like '%مسجّل لزبون ثاني%', sqlerrm; end $$;
+do $$ begin
+  perform save_customer(jsonb_build_object('id',(select id from customers where name='خالد'),'name','خالد','national_id','12ab'));
+  raise exception 'bad id allowed';
+exception when others then assert sqlerrm like '%9 أرقام%', sqlerrm; end $$;
 select open_cycle();
 select open_cycle('2026-10-22');  -- دورة 2
 -- كالموظف
@@ -57,9 +71,9 @@ begin
   -- أقل من السابقة
   begin perform submit_reading(gen_random_uuid(), l, cy, -1); raise exception 'neg';
   exception when others then assert sqlerrm like '%غير صحيحة%', sqlerrm; end;
-  res := submit_reading(gen_random_uuid(), l, cy, 20);   -- 20 → 24 (حد أدنى)
-  assert (res->'reading'->>'final_amount')::numeric = 24 and (res->'reading'->>'min_applied')::boolean, res::text;
-  assert (res->>'balance')::numeric = 34, res::text;     -- 10 دين قديم + 24
+  res := submit_reading(gen_random_uuid(), l, cy, 0.5);   -- 0.5 كيلو ≤ 0.7 → الحد الأدنى 25
+  assert (res->'reading'->>'final_amount')::numeric = 25 and (res->'reading'->>'min_applied')::boolean, res::text;
+  assert (res->>'balance')::numeric = 35, res::text;     -- 10 دين قديم + 25
   begin perform submit_reading(gen_random_uuid(), k, cy, 50); raise exception 'lower';
   exception when others then assert sqlerrm like '%أقل من السابقة%', sqlerrm; end;
   res := submit_reading(gen_random_uuid(), k, cy, 40, true, 'تبديل عداد');
@@ -80,7 +94,7 @@ do $$ declare b text; begin
   select body into b from prepare_cycle_messages((select id from cycles where number=2)) where name='محمد';
   assert b = E'دورة 2 | فاتورتك 27ش\nالقراءة الحالية 1432.5 (السابقة 1405.5)\nتحويل 0599373282 جوال باي/بال باي', b;
   select body into b from prepare_cycle_messages((select id from cycles where number=2)) where name='ليلى';
-  assert b like '%دين سابق 10ش | المطلوب 34ش%', b;
+  assert b like '%دين سابق 10ش | المطلوب 35ش%', b;
 end $$;
 select count(*) as queued from prepare_cycle_messages((select id from cycles where number=2), true) where message_id is not null;
 -- بعد الإرسال الموظف ما بيعدّل

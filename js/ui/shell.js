@@ -12,6 +12,8 @@ export class Shell {
   #navLinks = [];
   #view = null;
   #banner;
+  #brandImg;
+  #topLogo;
 
   constructor(app) {
     this.#app = app;
@@ -64,7 +66,7 @@ export class Shell {
     };
 
     const brand = h("div", { class: "sidebar__brand" },
-      h("img", { src: "icons/favicon.svg", alt: "", width: 36, height: 36 }),
+      this.#brandImg = h("img", { class: "brand-logo", src: "icons/favicon.svg", alt: "", width: 36, height: 36 }),
       h("div", { class: "sidebar__brand-text" },
         h("strong", { text: "عدّاد" }),
         h("span", { class: "sidebar__company", text: s.state.company?.name ?? (s.isPlatform ? "مطوّر المنصة" : "") })));
@@ -89,7 +91,7 @@ export class Shell {
     this.#sync = h("button", { class: "sync-badge", on: { click: () => this.#app.router.go("/outbox") } });
     this.#bell = h("a", { class: "icon-btn topbar__bell", href: "#/notifications", attrs: { "aria-label": "الإشعارات" } }, icon("bell", 22), h("span", { class: "dot" }));
     const topbar = h("header", { class: "topbar" },
-      h("img", { class: "topbar__logo", src: "icons/favicon.svg", alt: "", width: 30, height: 30 }),
+      this.#topLogo = h("img", { class: "topbar__logo brand-logo", src: "icons/favicon.svg", alt: "", width: 30, height: 30 }),
       this.#title,
       h("div", { class: "topbar__actions" }, this.#sync, s.isAdmin && this.#bell));
 
@@ -119,6 +121,9 @@ export class Shell {
 
   #refreshChrome() {
     const s = this.#app.store;
+    // شعار الشركة إذا موجود، وإلا شعار عدّاد
+    const logo = s.state.company?.logo || "icons/favicon.svg";
+    for (const img of [this.#brandImg, this.#topLogo]) if (img && img.getAttribute("src") !== logo) img.src = logo;
     this.#bell?.classList.toggle("has-dot", s.state.unread > 0);
     const c = s.state.company;
     const msgs = [];

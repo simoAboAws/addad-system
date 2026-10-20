@@ -24,6 +24,17 @@ export class PdfTable {
     await Promise.all([document.fonts.load(`400 24px ${FONT}`), document.fonts.load(`700 24px ${FONT}`)]).catch(() => {});
   }
 
+  /** صورة الشعار جاهزة للرسم (أو null) */
+  static async logo(company) {
+    if (!company?.logo) return null;
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = company.logo;
+    });
+  }
+
   #newPage() {
     const canvas = document.createElement("canvas");
     canvas.width = PAGE_W;
@@ -56,10 +67,23 @@ export class PdfTable {
     ctx.fillRect(0, 0, PAGE_W, 170);
     ctx.fillStyle = C.amber;
     ctx.fillRect(0, 170, PAGE_W, 6);
-    this.#text(o.company ?? "", PAGE_W - M, 62, { size: 40, weight: 700, color: "#fff" });
-    this.#text(o.title, PAGE_W - M, 118, { size: 28, weight: 600, color: C.amber });
-    this.#text("عدّاد", M, 62, { size: 26, weight: 700, color: "#fff", align: "left" });
+    // شعار الشركة باليمين (إذا موجود) وجنبه الاسم
+    let nameX = PAGE_W - M;
+    if (o.logoImg) {
+      const box = 120, x = PAGE_W - M - box, y = 25;
+      ctx.fillStyle = "#fff";
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x, y, box, box, 18) : ctx.rect(x, y, box, box);
+      ctx.fill();
+      const r = Math.min((box - 16) / o.logoImg.naturalWidth, (box - 16) / o.logoImg.naturalHeight);
+      const w = o.logoImg.naturalWidth * r, hh = o.logoImg.naturalHeight * r;
+      ctx.drawImage(o.logoImg, x + (box - w) / 2, y + (box - hh) / 2, w, hh);
+      nameX = x - 24;
+    }
+    this.#text(o.company ?? "", nameX, 62, { size: 40, weight: 700, color: "#fff" });
+    this.#text(o.title, nameX, 118, { size: 28, weight: 600, color: C.amber });
     this.#text(Fmt.dateTime(new Date()), M, 118, { size: 20, color: "#C9D4E5", align: "left" });
+    if (!o.logoImg) this.#text("عدّاد", M, 62, { size: 26, weight: 700, color: "#fff", align: "left" });
     this.#y = 220;
     if (o.subtitle) { this.#text(o.subtitle, PAGE_W - M, this.#y, { size: 24, weight: 600 }); this.#y += 44; }
     if (o.info?.length) {
@@ -164,8 +188,8 @@ export class StatementPdf {
     const pay = Object.fromEntries((payments ?? []).map((p) => [p.id, p]));
     const bal = ledger.reduce((a, r) => a + Number(r.amount), 0);
     const t = new PdfTable({
-      company: this.#company?.name, title: "كشف حساب",
-      info: [["الاسم", customer.name], ["رقم الحساب", `#${customer.account_no}`], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
+      company: this.#company?.name, title: "كشف حساب", logoImg: await PdfTable.logo(this.#company),
+      info: [["الاسم", customer.name], ["رقم الحساب", `${customer.account_no}`], ["رقم الهوية", customer.national_id || "—"], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
         ["الرصيد الحالي", bal > 0 ? `${Fmt.money(bal)} مطلوب` : bal < 0 ? `${Fmt.money(-bal)} له` : "0 ₪"], ["آخر قراءة", Fmt.num(customer.last_value)]],
       columns: [{ label: "التاريخ", width: 2 }, { label: "البيان", width: 4.4 }, { label: "عليه", width: 1.6, align: "left" }, { label: "له", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
     });

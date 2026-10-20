@@ -32,7 +32,7 @@ export class Exporter {
 
   static customerRow(c) {
     return {
-      "رقم الحساب": c.account_no, "الاسم": c.name, "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
+      "رقم الحساب": c.account_no, "الاسم": c.name, "رقم الهوية": c.national_id ?? "", "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
       "استثنائي": c.is_special ? "نعم" : "", "الحالة": STATUS[c.status], "حالة الدفع": PAY[c.pay_status] ?? "",
       "الرصيد": Number(c.balance), "آخر قراءة": c.last_value ?? "", "قراءة هالدورة": c.current_value ?? "",
       "فاتورة هالدورة": c.current_invoice ?? "", "أيام التأخير": c.late_days ?? "", "الالتزام": COMP[c.compliance] ?? "",
@@ -91,7 +91,7 @@ export class Exporter {
     const sum = (rows, k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
     const paid = d.payments.filter((p) => !p["ملغاة"]);
     const t = new PdfTable({
-      company: app.store.state.company?.name, title: `تقرير ${label}`,
+      company: app.store.state.company?.name, title: `تقرير ${label}`, logoImg: await PdfTable.logo(app.store.state.company),
       subtitle: `من ${Fmt.date(from)} إلى ${Fmt.date(new Date(to.getTime() - 1))}`,
       info: [["الفواتير", `${d.readings.length} · ${Fmt.money(sum(d.readings, "الفاتورة"))}`], ["المحصّل", `${paid.length} دفعة · ${Fmt.money(sum(paid, "المبلغ"))}`],
         ["مجموع الديون", Fmt.money(sum(d.debts, "الرصيد"))], ["عدد المديونين", String(d.debts.length)]],

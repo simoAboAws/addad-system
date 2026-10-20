@@ -79,7 +79,7 @@ export async function openCustomerForm(app, customer = null) {
   const form = h("form", { class: "form-grid" },
     field("الاسم *", input({ name: "name", value: c.name, required: true })),
     field("رقم الجوال", input({ name: "phone", type: "tel", value: c.phone, inputmode: "tel", dir: "ltr", placeholder: "059xxxxxxx" })),
-    field("رقم الحساب", input({ name: "account_no", value: c.account_no ?? "", inputmode: "numeric", dir: "ltr", placeholder: isNew ? "تلقائي" : "" }), { hint: isNew ? "اتركه فاضي لرقم تلقائي" : null }),
+    field("رقم الهوية", input({ name: "national_id", value: c.national_id ?? "", inputmode: "numeric", dir: "ltr", placeholder: "9 أرقام", maxlength: 9 }), { hint: "ثابت وما بيتكرر، وبيسهّل البحث" }),
     field("رقم العداد", input({ name: "meter_no", value: c.meter_no, dir: "ltr" })),
     field("العنوان", input({ name: "address", value: c.address })),
     field("ترتيب الجولة", input({ name: "route_order", value: c.route_order ?? "", inputmode: "numeric", dir: "ltr" }), { hint: "ترتيب الزبون بجولة القراءات" }),
@@ -95,10 +95,11 @@ export async function openCustomerForm(app, customer = null) {
   save.addEventListener("click", () => busy(save, async () => {
     const d = formData(form);
     if (!d.name) { err.textContent = "الاسم إجباري"; return; }
+    const nid = Fmt.digits(d.national_id).replace(/\D/g, "");
+    if (nid && nid.length !== 9) { err.textContent = "رقم الهوية لازم يكون 9 أرقام"; return; }
     const payload = {
       ...(isNew ? {} : { id: c.id }),
-      name: d.name, phone: Fmt.digits(d.phone).replace(/[^\d+]/g, ""), meter_no: d.meter_no, address: d.address, notes: d.notes,
-      account_no: d.account_no ? Number(Fmt.digits(d.account_no)) : undefined,
+      name: d.name, national_id: nid, phone: Fmt.digits(d.phone).replace(/[^\d+]/g, ""), meter_no: d.meter_no, address: d.address, notes: d.notes,
       route_order: d.route_order ? Number(Fmt.digits(d.route_order)) : undefined,
     };
     if (store.isAdmin) payload.is_special = d.is_special;
@@ -107,7 +108,6 @@ export async function openCustomerForm(app, customer = null) {
       opening_balance: Number(Fmt.digits(d.opening_balance)) || 0,
       charge_fee: d.charge_fee,
     });
-    if (!isNew) delete payload.account_no;
     try {
       const res = await api.rpc("save_customer", { p: payload });
       const row = await store.refreshCustomer(res.customer.id);
@@ -136,7 +136,7 @@ export async function openEditReading(app, customer, reading) {
     const v = Number(Fmt.digits(val.value));
     const meterChange = mc.querySelector("input").checked;
     if (!Number.isFinite(v)) { preview.textContent = ""; return; }
-    const b = Billing.preview({ value: v, previous: Number(reading.previous_value), meterChange, price: Number(reading.price), subscriptionFee: Number(s.subscription_fee), minRatio: Number(s.min_ratio) });
+    const b = Billing.preview({ value: v, previous: Number(reading.previous_value), meterChange, price: Number(reading.price), ...Billing.minArgs(s) });
     preview.textContent = `الاستهلاك ${Fmt.num(b.consumption)} ← الفاتورة ${Fmt.money(b.final)} (كانت ${Fmt.money(reading.final_amount)})`;
   };
   val.addEventListener("input", update);

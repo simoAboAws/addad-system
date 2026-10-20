@@ -53,6 +53,7 @@ export function smartFilter(customers, rawQuery) {
   const text = words.join(" ");
   return customers.filter((c) => tests.every((t) => t(c)) && (!text || (
     c.name.toLowerCase().includes(text) || String(c.account_no) === text || String(c.account_no).startsWith(text) ||
+    (c.national_id && c.national_id.includes(text)) ||
     (c.phone && c.phone.includes(text)) || (c.meter_no && c.meter_no.toLowerCase().includes(text)))));
 }
 
@@ -85,7 +86,7 @@ export class CustomersView {
     const { store } = this.#app;
     const search = h("input", {
       class: "input search__input", value: ui.query,
-      attrs: { type: "search", placeholder: "اسم، رقم حساب، جوال، عداد… أو دين>100", "aria-label": "بحث", enterkeyhint: "search" },
+      attrs: { type: "search", placeholder: "اسم، رقم هوية، جوال، عداد… أو دين>100", "aria-label": "بحث", enterkeyhint: "search" },
     });
     search.addEventListener("input", debounce(() => { ui.query = search.value; this.#refresh(); }, 120));
     const sort = h("select", { class: "input input--sm", attrs: { "aria-label": "ترتيب" } },

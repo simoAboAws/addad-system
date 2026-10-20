@@ -1,7 +1,7 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت.
 // الطلبات: من الشبكة أولاً (عشان التحديثات توصل فوراً)، وإذا ما في نت أو الشبكة بطيئة، من الكاش.
 // ⚠️ لما تضيف ملف جديد للموقع، ضيفه لـ SHELL تحت وزيد VERSION.
-const VERSION = "addad-v2";
+const VERSION = "addad-v3";
 const SHELL = [
   "./",
   "index.html",
@@ -17,6 +17,7 @@ const SHELL = [
   "js/core/exporter.js",
   "js/core/format.js",
   "js/core/localdb.js",
+  "js/core/logo.js",
   "js/core/outbox.js",
   "js/core/pdf.js",
   "js/core/router.js",

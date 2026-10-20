@@ -8,13 +8,21 @@ export class Billing {
     return Math.ceil(r4(x) - 0.5);
   }
 
-  /** @returns {{consumption, actual, min, final, minApplied}} */
-  static preview({ value, previous, meterChange = false, price, subscriptionFee, minRatio }) {
+  /**
+   * الاستهلاك ≤ حد الكيلو (مثلاً 0.7) → المبلغ الثابت (مثلاً 25 ₪).
+   * غير هيك → الاستهلاك × سعر الكيلو، وبعدين التقريب.
+   * @returns {{consumption, actual, min, final, minApplied}}
+   */
+  static preview({ value, previous, meterChange = false, price, minKwh, minAmount }) {
     const consumption = r4(meterChange ? value : value - previous);
     const actual = r4(consumption * price);
-    const min = r4(subscriptionFee * minRatio);
-    const final = Billing.roundHalfDown(Math.max(actual, min));
-    return { consumption, actual, min, final, minApplied: min > actual };
+    const minApplied = consumption <= Number(minKwh);
+    const final = Billing.roundHalfDown(minApplied ? Number(minAmount) : actual);
+    return { consumption, actual, min: Number(minAmount), final, minApplied };
+  }
+
+  static minArgs(settings) {
+    return { minKwh: Number(settings.min_kwh ?? 0.7), minAmount: Number(settings.min_amount ?? 25) };
   }
 
   static priceFor(customer, settings) {

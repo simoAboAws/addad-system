@@ -672,3 +672,16 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .cash-table__head, .cash-table__row { display: grid; grid-template-columns: minmax(76px, 1.3fr) repeat(4, minmax(54px, 1fr)); gap: 6px; padding: 10px 2px; border-bottom: 1px solid var(--border); font-size: 13.5px; align-items: center; }
 .cash-table__head { color: var(--muted); font-weight: 600; font-size: 13px; }
 .ledger__row.is-reversed { opacity: .5; text-decoration: line-through; }
+
+/* شعار الشركة */
+.brand-logo { object-fit: contain; border-radius: 8px; }
+.sidebar__brand .brand-logo { background: #fff; padding: 2px; }
+.topbar__logo.brand-logo { background: #fff; padding: 2px; }
+.logo-editor { display: grid; gap: 10px; justify-items: start; }
+.logo-preview { width: 120px; height: 120px; border-radius: 16px; border: 1px dashed var(--border); background: #fff; display: grid; place-items: center; overflow: hidden; }
+.logo-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* زر الحفظ: شريط كامل ما بيغطّي الحقول */
+.sticky-save { background: var(--bg); padding: 10px 0; margin: 0 -2px; box-shadow: 0 -8px 16px -12px rgba(11, 31, 58, .25); }
+.sticky-save .btn { width: 100%; box-shadow: none; }
+@media (min-width: 768px) { .sticky-save .btn { width: auto; min-width: 220px; } }

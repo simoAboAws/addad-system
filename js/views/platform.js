@@ -1,6 +1,7 @@
 // لوحة مطوّر المنصة: الشركات، الباقات، الاشتراك، مفتاح tweetsms (كتابة فقط)، حسابات المدراء
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
+import { logoEditor } from "./settings.js";
 import { Modal, Toast, field, input, select, formData, busy, emptyState, spinner, badge, sectionTitle } from "../ui/components.js";
 
 const SUBS = [["trial", "تجربة"], ["monthly", "شهري"], ["yearly", "سنوي"], ["lifetime", "دائم"]];
@@ -54,6 +55,7 @@ export class PlatformView {
         h("button", { class: "btn btn--sm btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "انرفع الحد 50 مشترك")) } }, icon("arrowUp", 16), h("span", { text: "+50 مشترك" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح الرسائل" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#testSms(c) } }, icon("activity", 16), h("span", { text: "فحص الربط" })),
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#logo(c) } }, icon("star", 16), h("span", { text: "الشعار" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المدراء" }))));
   }
 
@@ -143,6 +145,11 @@ export class PlatformView {
       } catch (e) { Toast.error(e.message); }
     }));
     m = new Modal({ title: `رسائل ${c.name}`, body: form, size: "sm", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close() } }), save] });
+    m.open();
+  }
+
+  #logo(c) {
+    const m = new Modal({ title: `شعار ${c.name}`, size: "sm", body: logoEditor(this.#app, c.id, c.logo, () => this.#load()) });
     m.open();
   }
 

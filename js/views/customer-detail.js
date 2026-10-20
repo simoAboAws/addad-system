@@ -65,7 +65,7 @@ export class CustomerDetail {
       h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
       h("div", { class: "detail__title" },
         h("h2", {}, c.name, c.is_special ? " ⭐" : ""),
-        h("p", { class: "muted" }, `حساب رقم ${c.account_no}`, c.meter_no ? ` · عداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
+        h("p", { class: "muted" }, `حساب رقم ${c.account_no}`, c.national_id ? ` · هوية ${c.national_id}` : "", c.meter_no ? ` · عداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
       statusBadge(c));
 
     const balance = h("div", { class: "balance-card" },
@@ -149,7 +149,7 @@ export class CustomerDetail {
     const row = (k, v) => v || v === 0 ? h("div", { class: "kv" }, h("span", { class: "muted", text: k }), h("span", { text: String(v) })) : null;
     const disc = this.#data?.disc ?? [];
     return h("div", { class: "stack" },
-      row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
+      row("رقم الهوية", c.national_id), row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
       row("ترتيب الجولة", c.route_order), row("القراءة الأولى", Fmt.num(c.initial_reading)),
       row("معدّل الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
       row("تاريخ الإضافة", Fmt.date(c.created_at)), row("ملاحظات", c.notes),

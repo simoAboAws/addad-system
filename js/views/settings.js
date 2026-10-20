@@ -3,6 +3,7 @@ import { h, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
 import { Toast, field, input, toggle, select, formData, busy, sectionTitle } from "../ui/components.js";
+import { Logo } from "../core/logo.js";
 
 export class SettingsView {
   #app;
@@ -16,6 +17,13 @@ export class SettingsView {
 
   get element() { return this.#el; }
 
+  #logoCard() {
+    const { store } = this.#app;
+    const c = store.state.company;
+    return h("section", { class: "card" }, sectionTitle("شعار الشركة"),
+      logoEditor(this.#app, c.id, c.logo, (logo) => store.setState({ company: { ...store.state.company, logo } })));
+  }
+
   #render() {
     const s = this.#app.store.state.settings;
     if (!s) { mount(this.#el, h("p", { text: "الإعدادات غير محمّلة" })); return; }
@@ -24,14 +32,15 @@ export class SettingsView {
     const prices = h("form", { class: "form-grid" },
       num("price_general", s.price_general),
       num("price_special", s.price_special, "للزبائن المعلّمين ⭐"),
-      num("subscription_fee", s.subscription_fee, "مبلغ ثابت"),
-      field(LABELS.min_ratio, input({ name: "min_ratio", value: Fmt.plain(s.min_ratio * 100), inputmode: "decimal", dir: "ltr" }), { hint: "الافتراضي 70%" }),
+      num("min_kwh", s.min_kwh ?? 0.7, "مثلاً 0.7 كيلو = 700 واط"),
+      num("min_amount", s.min_amount ?? 25, "الزبون بيدفعه إذا استهلاكه بالحد أو أقل"),
       num("new_sub_fee", s.new_sub_fee, "مرة وحدة عند إضافة مشترك"));
     const minLine = h("p", { class: "callout" });
     const updMin = () => {
       const d = formData(prices);
-      const m = Number(d.subscription_fee) * (Number(d.min_ratio) / 100);
-      minLine.textContent = `الحد الأدنى لكل دورة = ${Fmt.num(d.subscription_fee)} × ${Fmt.num(d.min_ratio)}% = ${Fmt.money(m)}، وبعد التقريب ${Fmt.money(Math.ceil(m - 0.5))}`;
+      const k = Number(Fmt.digits(d.min_kwh)), m = Number(Fmt.digits(d.min_amount)), pr = Number(Fmt.digits(d.price_general));
+      const ex = Math.round((k + 1) * pr * 100) / 100;
+      minLine.textContent = `استهلاك ${Fmt.num(k)} كيلو أو أقل ← ${Fmt.money(Math.ceil(m - 0.5))} ثابت. أكثر من هيك ← الاستهلاك × ${Fmt.num(pr)} ₪ (مثلاً ${Fmt.num(k + 1)} كيلو = ${Fmt.money(ex)} ← ${Fmt.money(Math.ceil(ex - 0.5))}). التقريب: 0.50 بينزل و0.51 بيطلع.`;
     };
     prices.addEventListener("input", updMin);
     updMin();
@@ -77,13 +86,12 @@ export class SettingsView {
     save.addEventListener("click", () => busy(save, async () => {
       const d = { ...formData(prices), ...formData(transfer), ...formData(templates), ...formData(cycle), ...formData(features) };
       const n = (k) => Number(Fmt.digits(d[k]));
-      for (const k of ["price_general", "price_special", "subscription_fee", "min_ratio", "new_sub_fee", "grace_hours", "abnormal_factor"]) {
+      for (const k of ["price_general", "price_special", "min_kwh", "min_amount", "new_sub_fee", "grace_hours", "abnormal_factor"]) {
         if (!Number.isFinite(n(k)) || n(k) < 0) { Toast.error(`قيمة غير صحيحة: ${LABELS[k] ?? k}`); return; }
       }
-      if (n("min_ratio") > 100) { Toast.error("نسبة الحد الأدنى لازم تكون بين 0 و100"); return; }
       const payload = {
-        price_general: n("price_general"), price_special: n("price_special"), subscription_fee: n("subscription_fee"),
-        min_ratio: n("min_ratio") / 100, new_sub_fee: n("new_sub_fee"), transfer_number: Fmt.digits(d.transfer_number), transfer_label: d.transfer_label,
+        price_general: n("price_general"), price_special: n("price_special"), min_kwh: n("min_kwh"),
+        min_amount: n("min_amount"), new_sub_fee: n("new_sub_fee"), transfer_number: Fmt.digits(d.transfer_number), transfer_label: d.transfer_label,
         sms_template: d.sms_template, reminder_template: d.reminder_template, receipt_template: d.receipt_template, receipt_sms: d.receipt_sms,
         reading_weekday: Number(d.reading_weekday), grace_hours: Math.round(n("grace_hours")), abnormal_factor: n("abnormal_factor"),
         features: { loss: d.f_loss, expenses: d.f_expenses },
@@ -99,6 +107,7 @@ export class SettingsView {
     }));
 
     mount(this.#el,
+      this.#logoCard(),
       h("section", { class: "card" }, sectionTitle("الأسعار"), prices, minLine,
         h("p", { class: "muted small", text: "أي تغيير بالأسعار بينحفظ بالسجل التاريخي، والفواتير القديمة ما بتتأثر." })),
       h("section", { class: "card" }, sectionTitle("التحويل"), transfer),
@@ -109,9 +118,28 @@ export class SettingsView {
   }
 }
 
+export function logoEditor(app, companyId, current, onChange) {
+  const preview = h("div", { class: "logo-preview" });
+  const draw = (src) => mount(preview, src ? h("img", { src, alt: "الشعار" }) : h("span", { class: "muted small", text: "ما في شعار" }));
+  draw(current);
+  const save = async (data) => {
+    await app.api.rpc("set_company_logo", { p_company: companyId, p_logo: data });
+    draw(data);
+    onChange?.(data);
+  };
+  const up = h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "رفع شعار" });
+  up.addEventListener("click", () => busy(up, async () => {
+    try { const d = await Logo.pick(); if (d) { await save(d); Toast.ok("انحفظ الشعار"); } } catch (e) { Toast.error(e.message); }
+  }));
+  const del = h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "حذف" });
+  del.addEventListener("click", () => busy(del, async () => { try { await save(null); Toast.ok("انحذف الشعار"); } catch (e) { Toast.error(e.message); } }));
+  return h("div", { class: "logo-editor" }, preview, h("div", { class: "row-actions" }, up, del),
+    h("p", { class: "muted small", text: "بيظهر بأعلى التطبيق وبكشف الحساب والتقارير. ما بيظهر بالرسائل." }));
+}
+
 const LABELS = {
-  price_general: "سعر الكيلو العام (₪)", price_special: "سعر الكيلو الاستثنائي (₪)", subscription_fee: "سعر الاشتراك (₪)",
-  min_ratio: "نسبة الحد الأدنى (%)", new_sub_fee: "رسوم اشتراك جديد (₪)", grace_hours: "مهلة السداد", abnormal_factor: "الاستهلاك الغريب",
+  price_general: "سعر الكيلو العام (₪)", price_special: "سعر الكيلو الاستثنائي (₪)", min_kwh: "حد الاستهلاك الأدنى (كيلو)",
+  min_amount: "مبلغ الحد الأدنى (₪)", new_sub_fee: "رسوم اشتراك جديد (₪)", grace_hours: "مهلة السداد", abnormal_factor: "الاستهلاك الغريب",
 };
 
 const SAMPLE = (transfer) => ({

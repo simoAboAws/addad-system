@@ -143,7 +143,7 @@ export class RoundView {
     const lower = value < prev;
     const b = Billing.preview({
       value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s),
-      subscriptionFee: Number(s.subscription_fee), minRatio: Number(s.min_ratio),
+      ...Billing.minArgs(s),
     });
     if (!lower || this.#meterChange) {
       // الحساب قدّامه: الحالية − السابقة = الاستهلاك، × سعر الكيلو = المبلغ
@@ -152,7 +152,8 @@ export class RoundView {
       mount(this.#bill,
         h("div", { class: "bill-line" }, h("span", { text: "الاستهلاك" }), h("strong", { text: eq })),
         h("div", { class: "bill-line" }, h("span", { text: `سعر الكيلو ${Fmt.num(Billing.priceFor(c, s))} ₪` }), h("span", { text: Fmt.money(b.actual) })),
-        b.minApplied && h("div", { class: "bill-line bill-line--min" }, h("span", { text: "الحد الأدنى للدورة" }), h("span", { text: Fmt.money(b.min) })),
+        b.minApplied && h("div", { class: "bill-line bill-line--min" },
+          h("span", { text: `الاستهلاك ${Fmt.num(s.min_kwh)} كيلو أو أقل ← الحد الأدنى` }), h("span", { text: Fmt.money(b.min) })),
         h("div", { class: "bill-line bill-line--total" }, h("span", { text: "المطلوب من الزبون" }), h("strong", { text: Fmt.money(b.final) })));
     }
     if (lower) {
@@ -194,7 +195,7 @@ export class RoundView {
     if (value < prev && !this.#meterChange) { Toast.error("القراءة أقل من السابقة"); return; }
     if (this.#meterChange && !this.#reason.trim()) { Toast.error("اكتب سبب التبديل / التصحيح"); return; }
     const s = store.state.settings;
-    const b = Billing.preview({ value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s), subscriptionFee: Number(s.subscription_fee), minRatio: Number(s.min_ratio) });
+    const b = Billing.preview({ value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s), ...Billing.minArgs(s) });
     const odd = !this.#meterChange && this.#oddConsumption(c, b.consumption);
     if (odd) {
       const ok = await Modal.confirm({ title: "تأكد من القراءة", text: `${odd} القراءة الحالية: ${Fmt.num(value)}، المطلوب ${Fmt.money(b.final)}.`, confirmText: "متأكد، احفظ" });
@@ -248,7 +249,7 @@ export class RoundView {
   #openList() {
     const { store } = this.#app;
     const list = h("ul", { class: "pick-list" });
-    const search = h("input", { class: "input", attrs: { type: "search", placeholder: "اسم أو رقم حساب أو عداد" } });
+    const search = h("input", { class: "input", attrs: { type: "search", placeholder: "اسم أو رقم هوية أو عداد" } });
     const onlyUnread = toggle("only", this.#onlyUnread, "«التالي» بيروح للي ما انقروا بس");
     let modal;
     const draw = () => {
