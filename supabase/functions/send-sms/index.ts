@@ -1,7 +1,7 @@
 // ============================================================
 //  Edge Function: send-sms
 //  الإرسال عبر tweetsms.ps. المفتاح بينقرأ هون بس، وما بيطلع للمتصفح ولا بينكتب بأي log.
-//  الإجراءات: send {message_ids} / balance
+//  الإجراءات: send {message_ids} / balance / test {company_id} (للمطوّر)
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2.79.0";
 
@@ -16,7 +16,19 @@ class HttpError extends Error {
 }
 
 // ---------- مزوّد tweetsms (الـ API القديم) ----------
-// ⚠️ أسماء المعاملات وأكواد الرد لسا بانتظار نص صفحة المطوّر. عدّلها هون بس.
+// من صفحة المطوّر: الرصيد api.php?comm=chk_balance&api_key=…
+// رد الإرسال: Result:SMS_ID:mobile (1 = نجاح، والسالب كود خطأ). مثال: -999:20031:972594127070
+const TWEETSMS_ERRORS: Record<string, string> = {
+  "-2": "رقم المستلم غير صحيح",
+  "-999": "فشل عند مزوّد الرسائل",
+  "-100": "معاملات ناقصة بالطلب",
+  "-110": "مفتاح API (أو اسم المستخدم/كلمة المرور) غلط",
+  "-113": "الرصيد غير كافٍ",
+  "-114": "الإرسال من الموقع متوقف مؤقتاً",
+  "-115": "اسم المرسل غير متاح",
+  "-116": "اسم مرسل غير صالح",
+};
+
 class TweetSmsProvider {
   static BASE = "https://tweetsms.ps/api.php";
   #apiKey: string;
@@ -29,7 +41,7 @@ class TweetSmsProvider {
     this.#dryRun = dryRun;
   }
 
-  // 0599123456 → 970599123456؟ أو 972؟ (معلّق: حسب ما بتطلب tweetsms)
+  // 0599123456 → 972599123456 (حسب مثال tweetsms)
   static normalizePhone(raw: string) {
     const prefix = Deno.env.get("SMS_COUNTRY_PREFIX") ?? "972";
     let p = String(raw).replace(/[^\d]/g, "");
@@ -59,15 +71,24 @@ class TweetSmsProvider {
     }
   }
 
-  // الرد المتوقع: رقم موجب = نجاح (معرّف الرسالة)، رقم سالب أو نص = خطأ
+  /** Result:SMS_ID:mobile → 1 نجاح، السالب كود خطأ، u = غير معروف */
   static parseSend(httpOk: boolean, body: string) {
     if (!httpOk) return { ok: false, error: `HTTP error: ${body.slice(0, 120)}` };
-    const m = body.match(/-?\d+/);
-    const n = m ? Number(m[0]) : NaN;
-    if (/error|fail|invalid|خطأ/i.test(body) || (Number.isFinite(n) && n < 0) || n === 0) {
-      return { ok: false, error: `رد المزوّد: ${body.slice(0, 120)}` };
+    const [result, smsId] = body.split(":").map((x) => x.trim());
+    if (result === "1") return { ok: true, id: smsId || body.slice(0, 80) };
+    const known = TWEETSMS_ERRORS[result];
+    return { ok: false, error: known ? `${known} (${result})` : `رد غير متوقع من المزوّد: ${body.slice(0, 120)}` };
+  }
+
+  /** تفسير رد الرصيد: رقم ≥ 0 = الرصيد، رقم سالب = كود خطأ */
+  static parseBalance(body: string) {
+    const t = body.trim();
+    if (/^-\d+/.test(t)) {
+      const code = t.match(/^-\d+/)![0];
+      return { ok: false, code, message: TWEETSMS_ERRORS[code] ?? `كود خطأ ${code}` };
     }
-    return { ok: true, id: body.slice(0, 80) };
+    if (/^\d+(\.\d+)?$/.test(t)) return { ok: true, balance: Number(t) };
+    return { ok: false, code: null, message: `رد غير متوقع: ${t.slice(0, 80)}` };
   }
 
   async balance(): Promise<string> {
@@ -89,7 +110,7 @@ class TweetSmsProvider {
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
       const text = (await res.text()).trim().split(this.#apiKey).join("***").slice(0, 300);
-      return { reached: true, http_status: res.status, response: text, ms: Date.now() - t0 };
+      return { reached: true, http_status: res.status, response: text, ms: Date.now() - t0, parsed: TweetSmsProvider.parseBalance(text) };
     } catch (e) {
       return { reached: false, error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0 };
     }
@@ -194,6 +215,17 @@ class SmsService {
     return { status: "ok", balance: await provider.balance() };
   }
 
+  /** رسالة تجربة لرقم واحد (لمطوّر المنصة فقط). بدون رصيد بترجع -113 = المفتاح صحيح */
+  async testSend(companyId?: string, phone?: string) {
+    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "لمطوّر المنصة فقط");
+    if (!companyId || !phone) throw new HttpError(400, "حدد الشركة والرقم");
+    const { data: s } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender").eq("company_id", companyId).maybeSingle();
+    const dry = Deno.env.get("SMS_DRY_RUN") === "1";
+    if (!dry && !s?.sms_api_key) throw new HttpError(400, "ما في مفتاح محفوظ لهالشركة");
+    const r = await new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry).send(phone, "رسالة تجربة من عدّاد ✅");
+    return { status: "ok", sent: r.ok, id: r.id ?? null, error: r.error ?? null, to: TweetSmsProvider.normalizePhone(phone) };
+  }
+
   /** فحص الربط (لمطوّر المنصة فقط) خطوة بخطوة: الدالة شغّالة ← المفتاح محفوظ بالقاعدة ← tweetsms رد */
   async test(companyId?: string) {
     if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "فحص الربط لمطوّر المنصة فقط");
@@ -235,6 +267,7 @@ Deno.serve(async (req) => {
     if (body?.action === "balance") return json(200, await service.balance());
     if (body?.action === "send") return json(200, await service.send(body.message_ids));
     if (body?.action === "test") return json(200, await service.test(body.company_id));
+    if (body?.action === "test_send") return json(200, await service.testSend(body.company_id, body.phone));
     throw new HttpError(400, "إجراء غير معروف");
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;

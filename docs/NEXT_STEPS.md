@@ -24,7 +24,9 @@
    - رابط الإرسال باستخدام api_key، ومعاملات الطلب، وأكواد الأخطاء، وشكل رقم الجوال (972؟ 970؟).
    - Check Balance وDelivery Reports.
    - اسم المرسل المعتمد.
-   - الكود حالياً مبني على تخمين: `api.php?comm=sendsms&api_key=…&to=…&message=…&sender=…` و`comm=chk_balance`. التعديل بمكان واحد: `TweetSmsProvider` بـ `supabase/functions/send-sms/index.ts`.
+   - ✅ وصل: الرصيد `api.php?comm=chk_balance&api_key=…`، صيغة الرد `Result:SMS_ID:mobile` (1 نجاح)، أكواد الأخطاء (-2، -100، -110، -113، -114، -115، -116، -999)، والرقم بصيغة 972.
+   - لسا تخمين: أسماء معاملات الإرسال (`comm=sendsms&to=&message=&sender=`) وتقارير التسليم. «رسالة تجربة» بلوحة المطوّر بتأكدها (بدون رصيد بترجع -113).
+   - التعديل بمكان واحد: `TweetSmsProvider` بـ `supabase/functions/send-sms/index.ts`.
 3. **Cloudflare Pages:** ربط المستودع، Build command فاضي، Output directory = `/`.
 4. **ملف Excel للزبائن:** آخر خطوة.
 

@@ -163,21 +163,40 @@ export class PlatformView {
       return;
     }
     const p = r.provider;
-    const looksBad = p?.reached && (p.http_status >= 400 || /invalid|error|wrong|غير صحيح|خطأ/i.test(p.response ?? ""));
+    const parsed = p?.parsed;
     // إذا رد المفتاح الصح نفس رد المفتاح الوهمي، ما منقدر نحكم
     const same = p?.reached && r.fake_key_response !== null && r.fake_key_response === p.response;
     const providerRow = !p ? row(null, "الدالة ← tweetsms", "ما انفحص لأنه ما في مفتاح")
       : !p.reached ? row(false, "الدالة ← tweetsms", `ما قدرنا نوصل: ${p.error}`)
-      : same ? row(null, "الدالة ← tweetsms: غير محسوم", `الموقع وصل لـ tweetsms (HTTP ${p.http_status})، بس رد «${p.response || "فاضي"}» لمفتاحك ولمفتاح وهمي بنفس الشكل. يعني صيغة طلب الرصيد مش صحيحة، فما منقدر نعرف إذا المفتاح صح.`)
-      : row(!looksBad, "الدالة ← tweetsms", `رد مفتاحك: ${p.response || "(فاضي)"} · رد مفتاح وهمي: ${r.fake_key_response ?? "—"} (HTTP ${p.http_status}، ${p.ms}ms)`);
+      : parsed && !parsed.ok ? row(false, "الدالة ← tweetsms", `tweetsms رد: ${parsed.message} (الرد: ${p.response})`)
+      : same ? row(null, "الدالة ← tweetsms: غير محسوم", `tweetsms رد «${p.response}» لمفتاحك ولمفتاح وهمي بنفس الشكل، فالرد ما بيكشف إذا المفتاح صح. جرّب إرسال رسالة لرقمك: إذا رجع «الرصيد غير كافٍ (-113)» فالمفتاح صح.`)
+      : row(true, "الدالة ← tweetsms", `المفتاح صحيح ✅ · الرصيد: ${parsed?.balance ?? p.response} رسالة (HTTP ${p.http_status}، ${p.ms}ms)`);
+    const hint = !p?.reached ? null : parsed && !parsed.ok ? "صحّح المفتاح من «مفتاح الرسائل» وأعد الفحص."
+      : same ? "البصمة بتتغيّر لما تغيّر المفتاح، فبتعرف إنه انحفظ." : "الربط تمام ✅";
+    // رسالة تجربة: الطريقة الأكيدة لفحص المفتاح
+    const phoneIn = input({ name: "phone", type: "tel", inputmode: "tel", dir: "ltr", placeholder: "059xxxxxxx" });
+    const sendOut = h("div", {});
+    const sendBtn = h("button", { class: "btn btn--ghost btn--sm", type: "button" }, icon("send", 16), h("span", { text: "إرسال رسالة تجربة" }));
+    sendBtn.addEventListener("click", () => busy(sendBtn, async () => {
+      if (!phoneIn.value.trim()) { Toast.error("اكتب رقم الجوال"); return; }
+      try {
+        const t = await this.#app.api.invoke("send-sms", { action: "test_send", company_id: c.id, phone: phoneIn.value.trim() });
+        const keyOk = t.sent || /\(-113\)|\(-115\)|\(-116\)|\(-2\)/.test(t.error ?? "");
+        mount(sendOut, row(t.sent ? true : keyOk ? true : false,
+          t.sent ? "انبعتت الرسالة ✅" : keyOk ? "المفتاح صحيح ✅ (الرسالة ما انبعتت)" : "ما انبعتت",
+          `${t.sent ? `رقم الرسالة: ${t.id}` : t.error} · الرقم: ${t.to}`));
+      } catch (e) { mount(sendOut, row(false, "رسالة التجربة", e.message)); }
+    }));
+    const sendBox = p?.reached && h("div", { class: "stack" },
+      h("p", { class: "small", text: "للتأكد 100%: ابعت رسالة تجربة لرقمك. إذا ما في رصيد بيرجع «الرصيد غير كافٍ (-113)» وهاد معناه المفتاح صحيح، وما بينصرف شي." }),
+      h("div", { class: "row-actions" }, phoneIn, sendBtn), sendOut);
     mount(out,
       row(true, "الموقع ← دالة send-sms", "الدالة منشورة وشغّالة"),
       row(r.db_ok && r.key_saved, "الدالة ← قاعدة البيانات",
         !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة، بصمة ${r.key_fingerprint}) · المرسل: ${r.sender ?? "—"}` : "ما في مفتاح محفوظ لهالشركة. أضفه من «مفتاح الرسائل»."),
       providerRow,
-      p?.reached && h("p", { class: "muted small", text: same
-        ? "البصمة بتتغيّر لما تغيّر المفتاح، فبتعرف إنه انحفظ. أما صحة المفتاح بتنعرف بس لما نعرف صيغة tweetsms الصحيحة."
-        : looksBad ? "tweetsms ميّز المفتاح ورد بخطأ: غالباً المفتاح غلط." : "tweetsms رد بشكل مختلف للمفتاح الصح عن الوهمي: الربط تمام ✅" }));
+      hint && h("p", { class: "muted small", text: hint }),
+      sendBox);
   }
 
   async #admins(c) {
