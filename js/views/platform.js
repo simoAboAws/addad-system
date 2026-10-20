@@ -53,6 +53,7 @@ export class PlatformView {
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 16), h("span", { text: "الباقة والاشتراك" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "انرفع الحد 50 مشترك")) } }, icon("arrowUp", 16), h("span", { text: "+50 مشترك" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح الرسائل" })),
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#testSms(c) } }, icon("activity", 16), h("span", { text: "فحص الربط" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المدراء" }))));
   }
 
@@ -143,6 +144,36 @@ export class PlatformView {
     }));
     m = new Modal({ title: `رسائل ${c.name}`, body: form, size: "sm", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close() } }), save] });
     m.open();
+  }
+
+  /** فحص ربط الرسائل بدون إرسال وبدون رصيد: الموقع ← الدالة ← القاعدة ← tweetsms */
+  async #testSms(c) {
+    const out = h("ul", { class: "check-list" }, h("li", { class: "muted", text: "جار الفحص…" }));
+    const m = new Modal({ title: `فحص ربط الرسائل · ${c.name}`, size: "sm", body: h("div", { class: "stack" },
+      h("p", { class: "muted small", text: "الفحص بيطلب رصيد الحساب من tweetsms بس. ما بينبعت أي رسالة وما بينصرف رصيد." }), out) });
+    m.open();
+    const row = (ok, title, detail) => h("li", { class: `check check--${ok === null ? "skip" : ok ? "ok" : "bad"}` },
+      h("span", { class: "check__icon", text: ok === null ? "⏸" : ok ? "✅" : "❌" }),
+      h("div", {}, h("strong", { text: title }), detail && h("p", { class: "muted small ltr-text", text: detail })));
+    let r;
+    try {
+      r = await this.#app.api.invoke("send-sms", { action: "test", company_id: c.id });
+    } catch (e) {
+      mount(out, row(false, "الموقع ← دالة send-sms", `${e.message}. تأكد إن الدالة منشورة باسم send-sms وإن Verify JWT مطفي.`));
+      return;
+    }
+    const p = r.provider;
+    const looksBad = p?.reached && (p.http_status >= 400 || /invalid|error|wrong|غير صحيح|خطأ/i.test(p.response ?? ""));
+    mount(out,
+      row(true, "الموقع ← دالة send-sms", "الدالة منشورة وشغّالة"),
+      row(r.db_ok && r.key_saved, "الدالة ← قاعدة البيانات",
+        !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة) · المرسل: ${r.sender ?? "—"}` : "ما في مفتاح محفوظ لهالشركة. أضفه من «مفتاح الرسائل»."),
+      !p ? row(null, "الدالة ← tweetsms", "ما انفحص لأنه ما في مفتاح")
+        : !p.reached ? row(false, "الدالة ← tweetsms", `ما قدرنا نوصل: ${p.error}`)
+        : row(!looksBad, "الدالة ← tweetsms", `رد tweetsms (HTTP ${p.http_status}، ${p.ms}ms): ${p.response || "(فاضي)"}`),
+      p?.reached && h("p", { class: "muted small", text: looksBad
+        ? "tweetsms رد، يعني الربط واصل، بس الرد شكله خطأ (غالباً المفتاح غلط أو اسم المعامل مختلف). ابعت نص الرد للمطوّر."
+        : "tweetsms رد. إذا الرد رقم (حتى لو 0) فهو الرصيد، والربط تمام ✅" }));
   }
 
   async #admins(c) {

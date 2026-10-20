@@ -78,11 +78,27 @@ class TweetSmsProvider {
     const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
     return (await res.text()).trim().slice(0, 60);
   }
+
+  // فحص الربط: طلب الرصيد وإرجاع رد tweetsms كما هو (بدون إرسال رسائل وبدون صرف رصيد)
+  async probe() {
+    if (this.#dryRun) return { reached: true, http_status: 200, response: "999 (تجربة)", ms: 1 };
+    const url = new URL(TweetSmsProvider.BASE);
+    url.searchParams.set("comm", "chk_balance");
+    url.searchParams.set("api_key", this.#apiKey);
+    const t0 = Date.now();
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const text = (await res.text()).trim().split(this.#apiKey).join("***").slice(0, 300);
+      return { reached: true, http_status: res.status, response: text, ms: Date.now() - t0 };
+    } catch (e) {
+      return { reached: false, error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0 };
+    }
+  }
 }
 
 class SmsService {
   #db;
-  #caller: { id: string; role: string; company_id: string; permissions: Record<string, boolean> } | null = null;
+  #caller: { id: string; role: string; company_id: string | null; permissions: Record<string, boolean> } | null = null;
 
   constructor(url: string, serviceKey: string) {
     this.#db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -94,7 +110,10 @@ class SmsService {
     if (error || !data?.user) throw new HttpError(401, "الجلسة منتهية، سجّل الدخول من جديد");
     const { data: p } = await this.#db.from("profiles").select("id, role, company_id, permissions, active")
       .eq("id", data.user.id).maybeSingle();
-    if (!p?.active || !p.company_id) throw new HttpError(403, "الحساب غير مرتبط بشركة");
+    if (!p?.active) throw new HttpError(403, "الحساب موقوف");
+    // مطوّر المنصة بيقدر يفحص ربط أي شركة (بدون إرسال)
+    if (p.role === "platform_admin") { this.#caller = p; return; }
+    if (!p.company_id) throw new HttpError(403, "الحساب غير مرتبط بشركة");
     const { data: co } = await this.#db.from("companies").select("status, expires_at").eq("id", p.company_id).single();
     if (co?.status !== "active" || (co.expires_at && co.expires_at < new Date().toISOString().slice(0, 10))) {
       throw new HttpError(403, "انتهى اشتراك الشركة: الإرسال موقوف");
@@ -104,7 +123,12 @@ class SmsService {
 
   get #isAdmin() { return this.#caller!.role === "company_admin"; }
 
+  #requireCompany() {
+    if (!this.#caller!.company_id) throw new HttpError(403, "هالعملية لحسابات الشركات");
+  }
+
   async #provider() {
+    this.#requireCompany();
     const { data: s } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender")
       .eq("company_id", this.#caller!.company_id).maybeSingle();
     const dry = Deno.env.get("SMS_DRY_RUN") === "1";
@@ -169,6 +193,26 @@ class SmsService {
     const provider = await this.#provider();
     return { status: "ok", balance: await provider.balance() };
   }
+
+  /** فحص الربط (لمطوّر المنصة فقط) خطوة بخطوة: الدالة شغّالة ← المفتاح محفوظ بالقاعدة ← tweetsms رد */
+  async test(companyId?: string) {
+    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "فحص الربط لمطوّر المنصة فقط");
+    const cid = companyId ?? null;
+    if (!cid) throw new HttpError(400, "حدد الشركة");
+    const { data: s, error } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender, updated_at")
+      .eq("company_id", cid).maybeSingle();
+    if (error) return { status: "ok", function_ok: true, db_ok: false, db_error: error.message };
+    const keySaved = !!s?.sms_api_key;
+    const result: Record<string, unknown> = {
+      status: "ok", function_ok: true, db_ok: true, key_saved: keySaved,
+      key_length: s?.sms_api_key?.length ?? 0, sender: s?.sms_sender ?? null, key_updated_at: s?.updated_at ?? null,
+    };
+    if (keySaved || Deno.env.get("SMS_DRY_RUN") === "1") {
+      const dry = Deno.env.get("SMS_DRY_RUN") === "1";
+      result.provider = await new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry).probe();
+    }
+    return result;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -181,6 +225,7 @@ Deno.serve(async (req) => {
     const body = await req.json();
     if (body?.action === "balance") return json(200, await service.balance());
     if (body?.action === "send") return json(200, await service.send(body.message_ids));
+    if (body?.action === "test") return json(200, await service.test(body.company_id));
     throw new HttpError(400, "إجراء غير معروف");
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
