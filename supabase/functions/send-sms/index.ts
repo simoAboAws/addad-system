@@ -207,9 +207,18 @@ class SmsService {
       status: "ok", function_ok: true, db_ok: true, key_saved: keySaved,
       key_length: s?.sms_api_key?.length ?? 0, sender: s?.sms_sender ?? null, key_updated_at: s?.updated_at ?? null,
     };
+    if (s?.sms_api_key) {
+      // بصمة قصيرة للمفتاح (مش المفتاح نفسه) عشان تتأكد إنه انحفظ المفتاح الجديد
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s.sms_api_key));
+      result.key_fingerprint = [...new Uint8Array(hash)].slice(0, 3).map((b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    }
     if (keySaved || Deno.env.get("SMS_DRY_RUN") === "1") {
       const dry = Deno.env.get("SMS_DRY_RUN") === "1";
       result.provider = await new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry).probe();
+      // نفس الطلب بمفتاح وهمي: إذا الردّين متطابقين، الفحص ما بيميّز المفتاح الصح من الغلط
+      const fake = await new TweetSmsProvider("addad-invalid-key-0000000000", "", dry).probe();
+      result.fake_key_response = fake.reached ? fake.response : null;
+      result.distinguishes = !dry && fake.reached && (result.provider as { response?: string }).response !== fake.response;
     }
     return result;
   }

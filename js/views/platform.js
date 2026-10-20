@@ -153,7 +153,7 @@ export class PlatformView {
       h("p", { class: "muted small", text: "الفحص بيطلب رصيد الحساب من tweetsms بس. ما بينبعت أي رسالة وما بينصرف رصيد." }), out) });
     m.open();
     const row = (ok, title, detail) => h("li", { class: `check check--${ok === null ? "skip" : ok ? "ok" : "bad"}` },
-      h("span", { class: "check__icon", text: ok === null ? "⏸" : ok ? "✅" : "❌" }),
+      h("span", { class: "check__icon", text: ok === null ? "❔" : ok ? "✅" : "❌" }),
       h("div", {}, h("strong", { text: title }), detail && h("p", { class: "muted small ltr-text", text: detail })));
     let r;
     try {
@@ -164,16 +164,20 @@ export class PlatformView {
     }
     const p = r.provider;
     const looksBad = p?.reached && (p.http_status >= 400 || /invalid|error|wrong|غير صحيح|خطأ/i.test(p.response ?? ""));
+    // إذا رد المفتاح الصح نفس رد المفتاح الوهمي، ما منقدر نحكم
+    const same = p?.reached && r.fake_key_response !== null && r.fake_key_response === p.response;
+    const providerRow = !p ? row(null, "الدالة ← tweetsms", "ما انفحص لأنه ما في مفتاح")
+      : !p.reached ? row(false, "الدالة ← tweetsms", `ما قدرنا نوصل: ${p.error}`)
+      : same ? row(null, "الدالة ← tweetsms: غير محسوم", `الموقع وصل لـ tweetsms (HTTP ${p.http_status})، بس رد «${p.response || "فاضي"}» لمفتاحك ولمفتاح وهمي بنفس الشكل. يعني صيغة طلب الرصيد مش صحيحة، فما منقدر نعرف إذا المفتاح صح.`)
+      : row(!looksBad, "الدالة ← tweetsms", `رد مفتاحك: ${p.response || "(فاضي)"} · رد مفتاح وهمي: ${r.fake_key_response ?? "—"} (HTTP ${p.http_status}، ${p.ms}ms)`);
     mount(out,
       row(true, "الموقع ← دالة send-sms", "الدالة منشورة وشغّالة"),
       row(r.db_ok && r.key_saved, "الدالة ← قاعدة البيانات",
-        !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة) · المرسل: ${r.sender ?? "—"}` : "ما في مفتاح محفوظ لهالشركة. أضفه من «مفتاح الرسائل»."),
-      !p ? row(null, "الدالة ← tweetsms", "ما انفحص لأنه ما في مفتاح")
-        : !p.reached ? row(false, "الدالة ← tweetsms", `ما قدرنا نوصل: ${p.error}`)
-        : row(!looksBad, "الدالة ← tweetsms", `رد tweetsms (HTTP ${p.http_status}، ${p.ms}ms): ${p.response || "(فاضي)"}`),
-      p?.reached && h("p", { class: "muted small", text: looksBad
-        ? "tweetsms رد، يعني الربط واصل، بس الرد شكله خطأ (غالباً المفتاح غلط أو اسم المعامل مختلف). ابعت نص الرد للمطوّر."
-        : "tweetsms رد. إذا الرد رقم (حتى لو 0) فهو الرصيد، والربط تمام ✅" }));
+        !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة، بصمة ${r.key_fingerprint}) · المرسل: ${r.sender ?? "—"}` : "ما في مفتاح محفوظ لهالشركة. أضفه من «مفتاح الرسائل»."),
+      providerRow,
+      p?.reached && h("p", { class: "muted small", text: same
+        ? "البصمة بتتغيّر لما تغيّر المفتاح، فبتعرف إنه انحفظ. أما صحة المفتاح بتنعرف بس لما نعرف صيغة tweetsms الصحيحة."
+        : looksBad ? "tweetsms ميّز المفتاح ورد بخطأ: غالباً المفتاح غلط." : "tweetsms رد بشكل مختلف للمفتاح الصح عن الوهمي: الربط تمام ✅" }));
   }
 
   async #admins(c) {
