@@ -134,7 +134,7 @@
 ```
 (بالصورة كان في رسالة «دورة3 … القراءة 1.5»، وهي خطأ إدخال واضح. النظام الجديد بيمنعه، ونقطة بيع قوية عند العرض.)
 
-### tweetsms API (اللي عرفناه من صفحة المطوّر)
+### tweetsms API (اللي عرفناه من صفحة المطوّر، الصورة: `docs/refs/tweetsms-api-page.png`)
 - **API قديم:** `https://tweetsms.ps/api.php?comm=sendsms&...`، والتحقق بـ `api_key` (المعتمد عندنا) أو username/password.
 - إرسال لعدة أرقام بطلب واحد: `to` مفصولة بفاصلة.
 - في أقسام: Check Balance، Parameters، Error Codes، Delivery Reports.
