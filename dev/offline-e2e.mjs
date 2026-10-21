@@ -60,6 +60,16 @@ await S.ctx.setOffline(true);
 await S.p.reload();
 await S.p.waitForSelector(".shell .page", { timeout: 10000 });
 check(true, "الموظف: التطبيق فتح بدون نت (الجلسة مفتوحة)");
+// Safari بيرفض أي صفحة من الـ SW فيها تحويل (redirect)، والسيرفر (زي Cloudflare) بيحوّل index.html لـ /
+const redirected = await S.p.evaluate(async () => {
+  const out = [];
+  for (const k of await caches.keys()) {
+    const c = await caches.open(k);
+    for (const req of await c.keys()) if ((await c.match(req)).redirected) out.push(req.url);
+  }
+  return out;
+});
+check(redirected.length === 0, `ما في رد محفوظ فيه تحويل (Safari) ${redirected.join(" ")}`);
 await S.p.evaluate(() => { location.hash = "#/round"; });
 await S.p.waitForSelector(".numpad");
 check((await S.p.textContent(".round")).includes("100"), "الموظف بيشوف القراءة السابقة بدون نت");

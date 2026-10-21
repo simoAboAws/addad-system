@@ -257,6 +257,8 @@ const match = (pattern, p) => new RegExp("^" + pattern.replace(/[.+?^${}()|[\]\\
 http.createServer(async (req, res) => {
   await lag();
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  // زي Cloudflare Pages: /index.html بيتحوّل لـ / (308)
+  if (p.endsWith("/index.html")) { res.writeHead(308, { location: p.slice(0, -"index.html".length) }); return res.end(); }
   if (p.endsWith("/")) p += "index.html";
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT) || p.startsWith("/dev/") || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {

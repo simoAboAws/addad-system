@@ -40,11 +40,13 @@ for (const f of files) {
   const data = f === "index.html" ? index.replace(META_RE, '<meta name="app-version" content="">') : fs.readFileSync(path.join(ROOT, f));
   hash.update(f).update(data);
 }
+// كود sw.js نفسه (بدون VERSION و SHELL) كمان بيدخل بالبصمة: أي تعديل عليه = نسخة جديدة
+hash.update(fs.readFileSync(path.join(ROOT, "sw.js"), "utf8").replace(/const VERSION = "[^"]*";/, "").replace(/const SHELL = \[[\s\S]*?\n\];/, ""));
 const version = `addad-${hash.digest("hex").slice(0, 10)}`;
 fs.writeFileSync(indexPath, index.replace(META_RE, `<meta name="app-version" content="${version}">`));
 const swPath = path.join(ROOT, "sw.js");
 let sw = fs.readFileSync(swPath, "utf8");
 sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${version}";`)
-  .replace(/const SHELL = \[[\s\S]*?\n\];/, `const SHELL = [\n  "./",\n${files.map((f) => `  "${f}",`).join("\n")}\n];`);
+  .replace(/const SHELL = \[[\s\S]*?\n\];/, `const SHELL = [\n  "./",\n${files.filter((f) => f !== "index.html").map((f) => `  "${f}",`).join("\n")}\n];`);
 fs.writeFileSync(swPath, sw);
 console.log(`${version}: ${files.length} ملف، ${js.length - 1} وحدة modulepreload`);

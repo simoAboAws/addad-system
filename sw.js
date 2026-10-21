@@ -1,10 +1,9 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
 // ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
 //    (بيحدّث كمان روابط modulepreload بـ index.html).
-const VERSION = "addad-f2abe6cf44";
+const VERSION = "addad-ac23fe0add";
 const SHELL = [
   "./",
-  "index.html",
   "manifest.webmanifest",
   "css/app.css",
   "css/fonts.css",
@@ -70,7 +69,15 @@ const SHELL = [
 
 self.addEventListener("install", (event) => {
   // cache: "reload" عشان ما ياخد نسخة قديمة من كاش المتصفح العادي
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const c = await caches.open(VERSION);
+    await Promise.all(SHELL.map(async (u) => {
+      const res = await fetch(new Request(u, { cache: "reload" }));
+      if (!res.ok) throw new Error(`تعذّر تحميل ${u}: ${res.status}`);
+      await c.put(new URL(u, self.location).href, clean(res));
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
@@ -80,6 +87,14 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim()),
   );
 });
+
+const ROOT = new URL("./", self.location).href;
+
+// رد مرّ بتحويل (redirect): بننسخه برد عادي، لأن Safari بيرفض يعرض رد محفوظ من SW فيه تحويل
+function clean(res) {
+  if (!res.redirected) return res;
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+}
 
 // ملفات الموقع: من الكاش فوراً (cache-first). التحديث بيوصل لما يتغيّر VERSION:
 // المتصفح بيفحص sw.js عند كل فتح، والنسخة الجديدة بتنزّل كل الملفات وبيطلع «في نسخة جديدة».
@@ -91,15 +106,20 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
-    const cacheKey = req.mode === "navigate" ? "index.html" : req;
+    // الصفحة دايماً من "./" (Cloudflare بيحوّل index.html لـ / ، والآيفون بيرفض صفحة محفوظة فيها تحويل)
+    const cacheKey = req.mode === "navigate" ? ROOT : req;
     const hit = await cache.match(cacheKey, { ignoreSearch: true });
-    if (hit) return hit;
+    if (hit) return clean(hit);
     try {
       const res = await fetch(req);
-      if (res.ok && res.type === "basic") cache.put(cacheKey, res.clone());
+      if (res.ok && res.type === "basic") {
+        const ok = clean(res);
+        cache.put(cacheKey, ok.clone());
+        return ok;
+      }
       return res;
     } catch {
-      if (req.mode === "navigate") return (await cache.match("index.html")) ?? Response.error();
+      if (req.mode === "navigate") return (await cache.match(ROOT).then((r) => r && clean(r))) ?? Response.error();
       return Response.error();
     }
   })());
