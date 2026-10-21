@@ -1,0 +1,41 @@
+# نسخة احتياطية مشفّرة كل ليلة (Supabase المجاني ما بيعطي نسخ بتنزّلها).
+# بتنحفظ بـ Actions ← هالـ workflow ← Artifacts لمدة 30 يوم. إذا فشلت، GitHub بيبعتلك إيميل.
+# الأسرار المطلوبة (Settings ← Secrets and variables ← Actions):
+#   SUPABASE_DB_URL     رابط الاتصال من Supabase ← Connect ← Session pooler (فيه كلمة مرور القاعدة)
+#   BACKUP_PASSPHRASE   كلمة سر التشفير (16 خانة أو أكثر). احفظها بمكان آمن: بدونها النسخة ما بتنفتح.
+# طريقة الاسترجاع: docs/BACKUP.md
+name: Nightly backup
+on:
+  schedule:
+    - cron: "43 0 * * *" # 2:43 الفجر بتوقيت فلسطين تقريباً
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          [ -n "$DB_URL" ] || { echo "❌ ناقص السر SUPABASE_DB_URL"; exit 1; }
+          [ -n "$BACKUP_PASSPHRASE" ] || { echo "❌ ناقص السر BACKUP_PASSPHRASE"; exit 1; }
+      - name: Dump + encrypt
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: .github/scripts/backup.sh backup-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addad-backup-${{ github.run_number }}
+          path: backup-out/*.enc
+          retention-days: 30
+          if-no-files-found: error
+          compression-level: 0

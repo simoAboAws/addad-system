@@ -30,7 +30,8 @@ export class PushClient {
     if (PushClient.needsHomeScreen) return "ios-home";
     if (!PushClient.supported) return "unsupported";
     if (Notification.permission === "denied") return "denied";
-    const reg = await this.#registration();
+    // أول فتح: الـ Service Worker لسا عم يتثبّت، فما بنستنّاه أكثر من 3 ثواني
+    const reg = await Promise.race([this.#registration(), new Promise((r) => setTimeout(() => r(null), 3000))]);
     const sub = await reg?.pushManager.getSubscription();
     return sub && Notification.permission === "granted" ? "on" : "off";
   }

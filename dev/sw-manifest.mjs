@@ -32,10 +32,16 @@ if (index.includes(START)) index = index.replace(new RegExp(`${START}[\\s\\S]*?$
 else index = index.replace('  <script src="js/main.js" type="module"></script>', `${block}\n  <script src="js/main.js" type="module"></script>`);
 fs.writeFileSync(indexPath, index);
 
-// 2) VERSION + SHELL
+// 2) VERSION + SHELL (رقم النسخة بـ <meta name="app-version"> كمان، بينحسب بدونه عشان ما يأثر على نفسه)
+const META_RE = /<meta name="app-version" content="[^"]*">/;
+if (!META_RE.test(index)) index = index.replace('<meta name="theme-color"', '<meta name="app-version" content="">\n  <meta name="theme-color"');
 const hash = crypto.createHash("sha256");
-for (const f of files) hash.update(f).update(fs.readFileSync(path.join(ROOT, f)));
+for (const f of files) {
+  const data = f === "index.html" ? index.replace(META_RE, '<meta name="app-version" content="">') : fs.readFileSync(path.join(ROOT, f));
+  hash.update(f).update(data);
+}
 const version = `addad-${hash.digest("hex").slice(0, 10)}`;
+fs.writeFileSync(indexPath, index.replace(META_RE, `<meta name="app-version" content="${version}">`));
 const swPath = path.join(ROOT, "sw.js");
 let sw = fs.readFileSync(swPath, "utf8");
 sw = sw.replace(/const VERSION = "[^"]*";/, `const VERSION = "${version}";`)

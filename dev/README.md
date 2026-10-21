@@ -33,8 +33,16 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    CHROMIUM=... node push-e2e.mjs   # إشعارات الجوال: تفعيل، تجربة، دفعة حقيقية، فك التشفير، عرض الـ SW
    CHROMIUM=... node perf.mjs       # قياس السرعة (شغّل الـ mock مع MOCK_LATENCY_MS=300)
    CHROMIUM=... node offline-e2e.mjs  # بدون نت: جلسة منتهية، كشف زبون، ومزامنة جهازين بالـ QR/SMS
+   CHROMIUM=... node errors-e2e.mjs   # سجل أخطاء الأجهزة: خطأ بدون نت ← لوحة المطوّر
    ```
    e2e.mjs بيفترض شركة فيها مدير `ahmad / ahmad1234` (أنشئها من لوحة المطوّر أو عبر admin-users).
+
+## كل الاختبارات بأمر واحد (نفس اللي بيشتغل على GitHub)
+```bash
+# على قاعدة فاضية (Postgres على المنفذ 54329)
+PGHOST=localhost PGPORT=54329 POSTGREST_BIN=/path/to/postgrest dev/ci.sh
+```
+بيفحص: sw.js/index.html محدّثين، schema.sql مرتين، اختبارات SQL الأربعة، والسيناريوهات الأربعة بالمتصفح.
 
 ## ملاحظات
 - Realtime مش مقلّد (أخطاء WebSocket بالكونسول طبيعية هون).

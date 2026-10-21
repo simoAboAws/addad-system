@@ -1,0 +1,62 @@
+# فحص تلقائي مع كل push على main: إذا كل الاختبارات نجحت، النسخة بتنتقل لفرع production
+# (Cloudflare Pages بينشر من production بس). إذا في إشي انكسر، ما بينشر والعملاء بيضلوا على النسخة السليمة.
+name: Tests
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ci-main
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["54329:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: dev/package-lock.json
+      - name: Install test tools
+        working-directory: dev
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          curl -sSL https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+      - name: Run all tests
+        env:
+          PGHOST: localhost
+          PGPORT: "54329"
+        run: POSTGREST_BIN="$RUNNER_TEMP/postgrest" dev/ci.sh
+      - name: Mock log (on failure)
+        if: failure()
+        run: tail -n 80 /tmp/addad-mock.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: dev/out/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: main → production
+        run: git push origin "${GITHUB_SHA}:refs/heads/production" --force

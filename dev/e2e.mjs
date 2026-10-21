@@ -232,3 +232,7 @@ await shot(e, "login-error");
 
 console.log(JSON.stringify({ afterSend, dlrToast, payToast, badgeOffline, badgeOnline, problems }, null, 2));
 await browser.close();
+// أخطاء JavaScript حقيقية = فشل (التحذيرات المتوقعة: SW محجوب بـ Playwright، وقطع النت المقصود، ودخول غلط)
+const real = problems.filter((x) => /pageerror/.test(x));
+if (real.length) { console.log(`❌ ${real.length} خطأ JavaScript`); process.exit(1); }
+console.log("✅ السيناريو الكامل نجح");

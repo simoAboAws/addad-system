@@ -66,7 +66,8 @@ const uaPublic = ua.getPublicKey(), authSecret = crypto.randomBytes(16);
 const b64u = (b) => Buffer.from(b).toString("base64url");
 const fakeSub = { endpoint: `https://push.mock/push/dev-${stamp}`, p256dh: b64u(uaPublic), auth: b64u(authSecret) };
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+// Chromium الكامل (مش headless shell): الـ shell ما بيدعم الإشعارات، فالإذن بيطلع «مرفوض»
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: "chromium" });
 const errors = [];
 async function page(device, name, { stubPush = true } = {}) {
   const ctx = await browser.newContext({ ...device, locale: "ar" });
@@ -108,7 +109,8 @@ async function login(p, user, pass, hash = "#/notifications") {
 // ================= أندرويد: تفعيل ← تجربة ← حدث حقيقي =================
 const { p } = await page(devices["Pixel 7"], "android");
 await login(p, boss, "boss12345");
-check((await p.textContent(".push-card strong")).includes("مش مفعّلة"), "الحالة الأولى: مش مفعّلة");
+const first = await p.textContent(".push-card strong");
+check(first.includes("مش مفعّلة"), `الحالة الأولى: مش مفعّلة (${first})`);
 await p.screenshot({ path: `${OUT}push-1-off-mobile.png` });
 
 await p.click("text=تفعيل إشعارات الجوال");

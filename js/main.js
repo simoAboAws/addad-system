@@ -8,6 +8,7 @@ import { h, mount } from "./core/dom.js";
 import { Shell } from "./ui/shell.js";
 import { Toast } from "./ui/components.js";
 import "./core/install.js"; // لازم يسجّل beforeinstallprompt من أول لحظة
+import { errors } from "./core/errors.js";
 import { applyEffect } from "./core/effects.js";
 import { CustomerHistory } from "./core/history.js";
 import { OffSync } from "./core/offsync.js";
@@ -138,6 +139,7 @@ class App {
 
   #mountShell(fresh) {
     const p = this.store.profile;
+    errors.attach(this.api);
     this.shell = new Shell(this);
     mount(this.root, this.shell.element);
     this.#routes();

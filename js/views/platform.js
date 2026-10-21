@@ -11,15 +11,63 @@ export class PlatformView {
   #app;
   #el;
   #list;
+  #errors;
+  #names = {};
 
   constructor(app) {
     this.#app = app;
     this.#list = h("div", { class: "company-list" }, h("div", { class: "center-pad" }, spinner()));
+    this.#errors = h("div", {}, h("div", { class: "center-pad" }, spinner()));
     this.#el = h("div", { class: "page" },
       h("section", { class: "card" },
         sectionTitle("الشركات", h("button", { class: "btn btn--primary btn--sm", on: { click: () => this.#create() } }, icon("plus", 16), h("span", { text: "شركة جديدة" }))),
-        this.#list));
+        this.#list),
+      h("section", { class: "card" },
+        sectionTitle("أخطاء الأجهزة (آخر 30 يوم)", h("div", { class: "row-actions" },
+          h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#loadErrors() } }, icon("refresh", 16), h("span", { text: "تحديث" })),
+          h("button", { class: "btn btn--danger-ghost btn--sm", on: { click: () => this.#clearErrors() } }, icon("trash", 16), h("span", { text: "مسح الكل" })))),
+        this.#errors));
     this.#load();
+  }
+
+  // ---------- أخطاء الأجهزة: مجمّعة حسب الرسالة ----------
+  async #loadErrors() {
+    mount(this.#errors, h("div", { class: "center-pad" }, spinner()));
+    try {
+      const rows = await this.#app.api.select("client_errors", (q) => q.order("created_at", { ascending: false }).limit(300));
+      const groups = new Map();
+      for (const r of rows) {
+        const g = groups.get(r.message) ?? { ...r, total: 0, users: new Set(), companies: new Set() };
+        g.total += r.hits;
+        g.users.add(r.user_id);
+        if (r.company_id) g.companies.add(r.company_id);
+        groups.set(r.message, g);
+      }
+      if (!groups.size) { mount(this.#errors, emptyState("ما في أخطاء ✅", "check")); return; }
+      mount(this.#errors, h("ul", { class: "error-list" }, [...groups.values()].map((g) => h("li", { class: "error-item" },
+        h("div", { class: "error-item__head" },
+          h("strong", { class: "ltr", text: g.message }),
+          badge(`${g.total} مرة`, g.total >= 10 ? "danger" : "warn")),
+        h("p", { class: "muted small", text: [
+          `آخر مرة: ${Fmt.dateTime(g.created_at)}`,
+          [...g.companies].map((id) => this.#names[id] ?? "شركة").join("، ") || "مطوّر المنصة",
+          `${g.users.size} مستخدم`, g.route && `الصفحة ${g.route}`, g.app_version,
+        ].filter(Boolean).join(" · ") }),
+        h("details", {}, h("summary", { class: "small", text: "التفاصيل" }),
+          h("p", { class: "small muted ltr", text: g.user_agent ?? "" }),
+          h("pre", { class: "error-item__stack ltr", text: g.stack || "—" }))))));
+    } catch (e) {
+      mount(this.#errors, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));
+    }
+  }
+
+  async #clearErrors() {
+    if (!(await Modal.confirm({ title: "مسح سجل الأخطاء", text: "كل الأخطاء المسجّلة رح تنمسح.", danger: true, confirmText: "مسح" }))) return;
+    try {
+      await this.#app.api.rpc("clear_client_errors");
+      Toast.ok("انمسح السجل");
+      this.#loadErrors();
+    } catch (e) { Toast.error(e.message); }
   }
 
   get element() { return this.#el; }
@@ -27,6 +75,8 @@ export class PlatformView {
   async #load() {
     try {
       const rows = await this.#app.api.rpc("platform_companies");
+      this.#names = Object.fromEntries(rows.map((c) => [c.id, c.name]));
+      this.#loadErrors();
       mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لسا ما في شركات. أضف أول شركة.", "building"));
     } catch (e) {
       mount(this.#list, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));

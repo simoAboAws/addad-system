@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# كل الاختبارات ورا بعض (بيشغّلها ci.yml مع كل push، وبتقدر تشغّلها محلياً على قاعدة فاضية).
+#   PGHOST=localhost PGPORT=54329 POSTGREST_BIN=... dev/ci.sh
+# المتطلبات: Postgres فاضي، PostgREST، و npm ci بـ dev/ (فيه deno و playwright).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${PGHOST:=localhost}" "${PGPORT:=54329}"
+export PGHOST PGPORT
+P="psql -U postgres -v ON_ERROR_STOP=1 -q"
+step() { echo; echo "━━━ $* ━━━"; }
+
+step "1) ملفات الموقع محدّثة (sw.js / index.html)"
+node dev/sw-manifest.mjs >/dev/null
+git diff --exit-code -- sw.js index.html >/dev/null || { git diff --stat -- sw.js index.html; echo "❌ نسيت تشغيل: node dev/sw-manifest.mjs"; exit 1; }
+for f in $(git ls-files 'js/*.js' 'js/**/*.js' sw.js dev/*.mjs); do node --check "$f" 2>/dev/null || node --check --input-type=module < "$f"; done
+echo "✅"
+
+step "2) قاعدة البيانات: schema.sql مرتين (آمن لإعادة التشغيل) + الاختبارات"
+$P -f dev/mock/supabase_bootstrap.sql >/dev/null 2>&1
+$P -f supabase/schema.sql >/dev/null 2>&1 || $P -f supabase/schema.sql
+$P -f supabase/schema.sql >/dev/null 2>&1 || $P -f supabase/schema.sql
+for t in db_test push_test bootstrap_test errors_test; do $P -f "dev/tests/$t.sql" | grep PASSED; done
+sed "s/'CHANGE-ME-123'/'devpass123'/" supabase/first_admin.sql | $P >/dev/null 2>&1
+
+step "3) تشغيل Supabase المقلّد"
+# منفصل تماماً عن مخرجات السكربت (وإلا السكربت ما بيخلص)، وبيتسكّر بالآخر
+(cd dev && PG_URI="postgres://postgres@$PGHOST:$PGPORT/postgres" exec ./start-mock.sh) > /tmp/addad-mock.log 2>&1 < /dev/null &
+MOCK_PID=$!
+trap 'kill $MOCK_PID 2>/dev/null; pkill -f "deno_wrapper[.]ts" 2>/dev/null; pkill -x postgrest 2>/dev/null; true' EXIT
+for i in $(seq 1 60); do
+  curl -sf -o /dev/null "http://localhost:54321/rest/v1/" -H "apikey: sb_publishable_mock" && curl -sf -o /dev/null http://localhost:8080/ && break
+  sleep 1
+done
+sleep 3 # الـ Edge Functions (Deno)
+TOK=$(curl -sf -X POST "http://localhost:54321/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_mock" -H "content-type: application/json" \
+  -d '{"email":"admin@addad.local","password":"devpass123"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).access_token')
+curl -sf -X POST http://localhost:54321/functions/v1/admin-users -H "apikey: sb_publishable_mock" -H "authorization: Bearer $TOK" -H "content-type: application/json" \
+  -d '{"action":"create_company","company":{"name":"أحمد عاشور للكهرباء","max_customers":150},"admin":{"username":"ahmad","password":"ahmad1234","full_name":"أحمد عاشور"},"sms":{"api_key":"TESTKEY","sender":"AshourPower"}}' >/dev/null
+echo "✅"
+
+step "4) المتصفح: السيناريو الكامل"
+(cd dev && node e2e.mjs | tail -3)
+step "5) المتصفح: إشعارات الجوال"
+(cd dev && node push-e2e.mjs | tail -1)
+step "6) المتصفح: العمل بدون نت ومزامنة جهازين"
+(cd dev && node offline-e2e.mjs | tail -1)
+step "7) المتصفح: سجل أخطاء الأجهزة"
+(cd dev && node errors-e2e.mjs | tail -1)
+
+echo; echo "✅✅ كل الاختبارات نجحت"

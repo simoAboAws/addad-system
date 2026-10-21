@@ -34,6 +34,10 @@
    - المفتاح: Publishable key (`sb_publishable_...`)، ومكتبة supabase-js حديثة (2.79+) محفوظة بـ `vendor/`.
    - الملفات الخاصة بـ bucket خاص، بروابط مؤقتة.
 3. **الاستضافة:** Cloudflare Pages المجاني (`.pages.dev`)، مربوط بهالمستودع الخاص. رؤوس الأمان (CSP…) بملف `_headers`.
+   - **Cloudflare بينشر من فرع `production` بس.** الـ workflow `Tests` (ci.yml) بيشغّل كل الاختبارات مع كل push على main، وإذا نجحت بينقل main لـ production. يعني الـ push على main ما بينشر لحاله إلا إذا الاختبارات نجحت.
+   - قبل الـ push شغّل الاختبارات محلياً: `dev/ci.sh` على قاعدة فاضية (راجع `dev/README.md`).
+   - نسخة احتياطية مشفّرة كل ليلة (backup.yml). الشرح والاسترجاع: `docs/BACKUP.md`.
+   - سجل أخطاء الأجهزة: `js/core/errors.js` ← جدول `client_errors` ← لوحة المطوّر.
 4. **منبّه GitHub Actions يومي** بيمنع توقف Supabase المجاني، وبيعتبر الرد 42501 نجاح.
 5. **PWA:** manifest باسم التطبيق «عدّاد»، وأيقونات 192 / 512 / maskable، وapple-touch-icon، وService Worker.
    - الـ Service Worker **cache-first** (التطبيق بيفتح فوراً من الكاش). **بعد أي تعديل على ملفات الموقع وقبل كل commit شغّل `node dev/sw-manifest.mjs`**: بيحدّث VERSION (بصمة المحتوى) وقائمة SHELL بـ sw.js وروابط modulepreload بـ index.html. بدونه التعديل ما بيوصل للأجهزة.
