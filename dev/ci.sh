@@ -26,7 +26,8 @@ step "3) تشغيل Supabase المقلّد"
 # منفصل تماماً عن مخرجات السكربت (وإلا السكربت ما بيخلص)، وبيتسكّر بالآخر
 (cd dev && PG_URI="postgres://postgres@$PGHOST:$PGPORT/postgres" exec ./start-mock.sh) > /tmp/addad-mock.log 2>&1 < /dev/null &
 MOCK_PID=$!
-trap 'kill $MOCK_PID 2>/dev/null; pkill -f "deno_wrapper[.]ts" 2>/dev/null; pkill -x postgrest 2>/dev/null; true' EXIT
+# set +e: التنظيف ما بيغيّر نتيجة الاختبارات (pkill بيرجع 1 إذا ما لقى إشي)
+trap 'set +e; kill $MOCK_PID 2>/dev/null; pkill -f "deno_wrapper[.]ts" 2>/dev/null; pkill -x postgrest 2>/dev/null' EXIT
 for i in $(seq 1 60); do
   curl -sf -o /dev/null "http://localhost:54321/rest/v1/" -H "apikey: sb_publishable_mock" && curl -sf -o /dev/null http://localhost:8080/ && break
   sleep 1
