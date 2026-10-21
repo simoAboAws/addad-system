@@ -127,6 +127,17 @@ check(log.length === before + 1, "إشعار التجربة وصل لخدمة Pu
 let last = log.at(-1);
 check(last?.headers["content-encoding"] === "aes128gcm", "التشفير aes128gcm");
 check(/^vapid t=.+, k=.+/.test(last?.headers.authorization ?? ""), "توقيع VAPID موجود");
+{
+  // التحقق من توقيع JWT (ES256) بالمفتاح العام نفسه، ومن aud و sub
+  const [, jwt, k] = last.headers.authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+  const [h64, c64, s64] = jwt.split(".");
+  const pub = Buffer.from(k, "base64url");
+  const key = crypto.createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: pub.subarray(1, 33).toString("base64url"), y: pub.subarray(33).toString("base64url") } });
+  const valid = crypto.verify("sha256", Buffer.from(`${h64}.${c64}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(s64, "base64url"));
+  const claims = JSON.parse(Buffer.from(c64, "base64url"));
+  check(valid, "توقيع VAPID صحيح (ES256)");
+  check(claims.aud === "https://push.mock" && /^https?:\/\//.test(claims.sub) && claims.exp > Date.now() / 1000, `JWT: aud=${claims.aud} sub=${claims.sub}`);
+}
 const testMsg = last && decrypt(last.body, ua.getPrivateKey(), uaPublic, authSecret);
 check(testMsg?.title === "🔔 تجربة إشعار", `فك التشفير: ${testMsg?.title}`);
 await p.screenshot({ path: `${OUT}push-3-test-sent-mobile.png` });

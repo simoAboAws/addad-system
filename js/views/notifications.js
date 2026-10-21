@@ -53,7 +53,10 @@ export class NotificationsView {
       actions.push(
         h("button", { class: "btn btn--primary", text: "إشعار تجربة", on: { click: (e) => this.#pushAction(e.currentTarget, async () => {
           const r = await this.#push.test();
-          if (!r.sent) throw new Error("ما وصل الإشعار للجهاز، جرّب توقف الإشعارات وترجع تفعّلها");
+          if (!r.sent) {
+            const why = r.errors?.[0] ? ` (${r.errors[0]})` : r.removed ? " (الجهاز لغى الاشتراك، فعّلها من جديد)" : "";
+            throw new Error("ما وصل الإشعار للجهاز" + why);
+          }
         }, "انبعت إشعار التجربة، لازم يوصلك هلأ") } }),
         h("button", { class: "btn btn--ghost", text: "إيقاف على هالجهاز", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.disable(), "توقفت إشعارات الجوال على هالجهاز") } }));
     }
