@@ -1,4 +1,5 @@
 // شاشة الدخول: عدّاد مؤشره بيلف مع الكتابة، تيار بيضوي لمبة عند النجاح، و«تماس» عند الخطأ
+import { installButton } from "../core/install.js";
 import { h, svgEl, icon } from "../core/dom.js";
 import { busy } from "../ui/components.js";
 
@@ -88,8 +89,8 @@ export class LoginView {
               const session = await this.#app.api.signIn(user.value.trim(), pass.value);
               this.#scene.classList.add("is-success");
               this.#turn(17);
-              await new Promise((r) => setTimeout(r, 1100));
-              await this.#onSuccess(session);
+              // حركة النجاح والتحميل من السيرفر بنفس الوقت (مش ورا بعض)
+              await this.#onSuccess(session, new Promise((r) => setTimeout(r, 600)));
             } catch (err) {
               this.#fail(err.message);
             }
@@ -110,7 +111,8 @@ export class LoginView {
           h("h1", { class: "login__title", text: "عدّاد" }),
           h("p", { class: "login__subtitle", text: "إدارة المولدات والمشتركين" })),
         this.#scene,
-        form),
+        form,
+        installButton({ cls: "btn btn--ghost btn--block login__install" })),
       h("p", { class: "login__foot", text: "الحسابات بتنعمل من المدير. نسيت كلمة المرور؟ تواصل مع مديرك." }));
   }
 

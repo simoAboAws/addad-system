@@ -691,3 +691,10 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .sticky-save { background: var(--bg); padding: 10px 0; margin: 0 -2px; box-shadow: 0 -8px 16px -12px rgba(11, 31, 58, .25); }
 .sticky-save .btn { width: 100%; box-shadow: none; }
 @media (min-width: 768px) { .sticky-save .btn { width: auto; min-width: 220px; } }
+
+/* زر تثبيت التطبيق */
+.install-box[hidden] { display: none; }
+.login__install { margin-top: 12px; }
+.menu-item--install { color: var(--teal-2, inherit); font-weight: 600; }
+.install-steps { margin: 0; padding-inline-start: 22px; display: grid; gap: 12px; line-height: 1.7; }
+.install-steps__icon { vertical-align: middle; color: var(--teal-2, currentColor); }

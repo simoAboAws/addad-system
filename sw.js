@@ -1,7 +1,7 @@
-// Service Worker: الموقع بيشتغل بالكامل بدون نت.
-// الطلبات: من الشبكة أولاً (عشان التحديثات توصل فوراً)، وإذا ما في نت أو الشبكة بطيئة، من الكاش.
-// ⚠️ لما تضيف ملف جديد للموقع، ضيفه لـ SHELL تحت وزيد VERSION.
-const VERSION = "addad-v4";
+// Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
+// ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
+//    (بيحدّث كمان روابط modulepreload بـ index.html).
+const VERSION = "addad-65c93230dc";
 const SHELL = [
   "./",
   "index.html",
@@ -9,13 +9,12 @@ const SHELL = [
   "css/app.css",
   "css/fonts.css",
   "js/config.js",
-  "js/main.js",
-  "js/theme-boot.js",
   "js/core/api.js",
   "js/core/billing.js",
   "js/core/dom.js",
   "js/core/exporter.js",
   "js/core/format.js",
+  "js/core/install.js",
   "js/core/localdb.js",
   "js/core/logo.js",
   "js/core/outbox.js",
@@ -23,11 +22,13 @@ const SHELL = [
   "js/core/push.js",
   "js/core/router.js",
   "js/core/store.js",
+  "js/main.js",
+  "js/theme-boot.js",
   "js/ui/components.js",
   "js/ui/shell.js",
   "js/views/actions.js",
-  "js/views/customer-detail.js",
   "js/views/cashbox.js",
+  "js/views/customer-detail.js",
   "js/views/customers.js",
   "js/views/dashboard.js",
   "js/views/expenses.js",
@@ -61,7 +62,8 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: "reload" عشان ما ياخد نسخة قديمة من كاش المتصفح العادي
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -72,13 +74,8 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-function fromNetwork(request, timeout) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error("timeout")), timeout);
-    fetch(request).then((res) => { clearTimeout(t); resolve(res); }, (err) => { clearTimeout(t); reject(err); });
-  });
-}
-
+// ملفات الموقع: من الكاش فوراً (cache-first). التحديث بيوصل لما يتغيّر VERSION:
+// المتصفح بيفحص sw.js عند كل فتح، والنسخة الجديدة بتنزّل كل الملفات وبيطلع «في نسخة جديدة».
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
@@ -88,13 +85,13 @@ self.addEventListener("fetch", (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const cacheKey = req.mode === "navigate" ? "index.html" : req;
+    const hit = await cache.match(cacheKey, { ignoreSearch: true });
+    if (hit) return hit;
     try {
-      const res = await fromNetwork(req, 4000);
+      const res = await fetch(req);
       if (res.ok && res.type === "basic") cache.put(cacheKey, res.clone());
       return res;
     } catch {
-      const hit = await cache.match(cacheKey, { ignoreSearch: true });
-      if (hit) return hit;
       if (req.mode === "navigate") return (await cache.match("index.html")) ?? Response.error();
       return Response.error();
     }

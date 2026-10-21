@@ -17,8 +17,12 @@ export class DashboardView {
     this.#onStore = () => this.#draw();
     app.store.addEventListener("change", this.#onStore);
     this.#draw();
+    // آخر أرقام من السيرفر محفوظة على الجهاز: بتظهر فوراً لحد ما توصل الجديدة
+    app.db.get(this.#cacheKey).then((cached) => { if (cached && !this.#stats) { this.#stats = cached; this.#draw(); } }).catch(() => {});
     this.#load();
   }
+
+  get #cacheKey() { return `dash:${this.#app.store.profile?.id}`; }
 
   get element() { return this.#el; }
 
@@ -32,6 +36,7 @@ export class DashboardView {
       this.#stats = stats;
       this.#notes = notes;
       this.#draw();
+      this.#app.db.set(this.#cacheKey, stats).catch(() => {});
     } catch (e) {
       if (!e.network) Toast.error(e.message);
       this.#draw();
@@ -50,7 +55,7 @@ export class DashboardView {
       collected_cycle: null,
       total_debt: active.reduce((a, c) => a + Math.max(0, Number(c.balance)), 0),
       debtors: active.filter((c) => Number(c.balance) > 0).length,
-      methods: {}, history: [], offline: true,
+      methods: {}, history: [], offline: navigator.onLine === false,
     };
   }
 

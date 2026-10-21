@@ -50,6 +50,32 @@ export class Store extends EventTarget {
   }
 
   async refresh() {
+    const patch = await this.#bootstrap() ?? await this.#refreshSlow();
+    patch.lastSync = new Date().toISOString();
+    this.#set(patch);
+    await this.#save();
+    return this.state;
+  }
+
+  /** كل بيانات الحساب بطلب واحد (app_bootstrap). null = الدالة مش منشورة لسا، فبنرجع للطريقة القديمة */
+  async #bootstrap() {
+    let data;
+    try {
+      data = await this.#api.rpc("app_bootstrap");
+    } catch (e) {
+      if (/app_bootstrap|PGRST202|Could not find the function/i.test(`${e.message} ${e.code}`)) return null;
+      throw e;
+    }
+    if (!data?.profile) throw new Error("ما في ملف لهالحساب. شغّل schema.sql وأنشئ الحساب من جديد");
+    const patch = { profile: data.profile };
+    if (data.profile.company_id) {
+      Object.assign(patch, { company: data.company ?? null, settings: data.settings ?? null, cycle: data.cycle ?? null, customers: data.customers ?? [] });
+      if (data.profile.role === "company_admin") Object.assign(patch, { smsStatus: data.smsStatus ?? null, unread: data.unread ?? 0 });
+    }
+    return patch;
+  }
+
+  async #refreshSlow() {
     const uid = this.state.user.id;
     const [profile] = await this.#api.select("profiles", (q) => q.eq("id", uid));
     if (!profile) throw new Error("ما في ملف لهالحساب. شغّل schema.sql وأنشئ الحساب من جديد");
@@ -73,10 +99,7 @@ export class Store extends EventTarget {
         patch.unread = unread;
       }
     }
-    patch.lastSync = new Date().toISOString();
-    this.#set(patch);
-    await this.#save();
-    return this.state;
+    return patch;
   }
 
   async refreshCustomer(id) {

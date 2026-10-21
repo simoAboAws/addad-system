@@ -1,6 +1,7 @@
 // «المزيد» على الجوال: باقي الأقسام، الوضع الداكن، الخروج
 import { h, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
+import { installButton } from "../core/install.js";
 
 export class MoreView {
   #el;
@@ -21,6 +22,7 @@ export class MoreView {
         items.map((i) => link(i.path, i.label, i.icon)),
         !s.isPlatform && link("/outbox", "المزامنة والعمليات المعلّقة", "refresh")),
       h("div", { class: "card menu" },
+        installButton({ cls: "menu-item menu-item--install", label: "ثبّت التطبيق على جهازك", iconSize: 22 }),
         h("button", { class: "menu-item", on: { click: () => app.toggleTheme() } }, icon("moon", 22), h("span", { text: "الوضع الداكن / الفاتح" })),
         h("button", { class: "menu-item menu-item--danger", on: { click: () => app.logout() } }, icon("logout", 22), h("span", { text: "تسجيل الخروج" }))),
       h("p", { class: "muted small center", text: s.state.lastSync ? `آخر مزامنة: ${Fmt.dateTime(s.state.lastSync)}` : "" }));

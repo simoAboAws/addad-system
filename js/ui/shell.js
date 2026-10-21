@@ -1,4 +1,5 @@
 // الهيكل العام: قائمة جانبية (كمبيوتر)، شريط ضيق (آيباد)، شريط سفلي + زر عائم (جوال)
+import { installButton } from "../core/install.js";
 import { h, icon, clear, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 
@@ -81,6 +82,7 @@ export class Shell {
     const sidebar = h("aside", { class: "sidebar" }, brand,
       h("nav", { class: "sidebar__nav" }, items.filter((i) => !i.mobileOnly).map((it) => navLink(it, "sidebar"))),
       h("div", { class: "sidebar__foot" },
+        installButton({ cls: "sidebar__link", label: "ثبّت التطبيق", labelCls: "sidebar__label", iconSize: 22 }),
         h("button", { class: "sidebar__link", on: { click: () => this.#app.toggleTheme() } }, icon("moon", 22), h("span", { class: "sidebar__label", text: "الوضع الداكن" })),
         user));
 

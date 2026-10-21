@@ -36,6 +36,7 @@
 3. **الاستضافة:** Cloudflare Pages المجاني (`.pages.dev`)، مربوط بهالمستودع الخاص. رؤوس الأمان (CSP…) بملف `_headers`.
 4. **منبّه GitHub Actions يومي** بيمنع توقف Supabase المجاني، وبيعتبر الرد 42501 نجاح.
 5. **PWA:** manifest باسم التطبيق «عدّاد»، وأيقونات 192 / 512 / maskable، وapple-touch-icon، وService Worker.
+   - الـ Service Worker **cache-first** (التطبيق بيفتح فوراً من الكاش). **بعد أي تعديل على ملفات الموقع وقبل كل commit شغّل `node dev/sw-manifest.mjs`**: بيحدّث VERSION (بصمة المحتوى) وقائمة SHELL بـ sw.js وروابط modulepreload بـ index.html. بدونه التعديل ما بيوصل للأجهزة.
 6. **الخطوط والمكتبات داخل الموقع** (`vendor/` و`fonts/`)، بدون Google Fonts ولا CDN. الخط: **IBM Plex Sans Arabic**.
 7. **الشاشات:** الجوال والآيباد والكمبيوتر، لكل مقاس تصميمه الخاص. بدون zoom in/out، وبدون تكبير تلقائي عند الكتابة (حقول ≥16px).
 8. **SMS:** عبر tweetsms.ps من **Supabase Edge Function** فقط. المفتاح ما بيوصل للمتصفح أبداً.

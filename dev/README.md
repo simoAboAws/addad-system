@@ -16,6 +16,7 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    psql -h /tmp -p 54329 -U postgres -f supabase/schema.sql
    psql -h /tmp -p 54329 -U postgres -f dev/tests/db_test.sql      # اختبار المحاسب والصلاحيات (بيرجع كل شي)
    psql -h /tmp -p 54329 -U postgres -f dev/tests/push_test.sql    # اختبار إشعارات الجوال (pg_net مقلّد)
+   psql -h /tmp -p 54329 -U postgres -f dev/tests/bootstrap_test.sql  # اختبار app_bootstrap (عزل الشركات)
    sed "s/'CHANGE-ME-123'/'devpass123'/" supabase/first_admin.sql | psql -h /tmp -p 54329 -U postgres
    ```
 3. PostgREST v12 (ملف تنفيذي من GitHub releases) ثم:
@@ -30,6 +31,7 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    CHROMIUM=/opt/pw-browsers/chromium-1194/chrome-linux/chrome node e2e.mjs   # سيناريو كامل، الصور بـ dev/out
    CHROMIUM=... node shots.mjs ahmad ahmad1234 mobile /customers /round      # صور شاشات معيّنة
    CHROMIUM=... node push-e2e.mjs   # إشعارات الجوال: تفعيل، تجربة، دفعة حقيقية، فك التشفير، عرض الـ SW
+   CHROMIUM=... node perf.mjs       # قياس السرعة (شغّل الـ mock مع MOCK_LATENCY_MS=300)
    ```
    e2e.mjs بيفترض شركة فيها مدير `ahmad / ahmad1234` (أنشئها من لوحة المطوّر أو عبر admin-users).
 

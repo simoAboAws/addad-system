@@ -7,6 +7,7 @@ import { Router } from "./core/router.js";
 import { h, mount } from "./core/dom.js";
 import { Shell } from "./ui/shell.js";
 import { Toast } from "./ui/components.js";
+import "./core/install.js"; // لازم يسجّل beforeinstallprompt من أول لحظة
 import { LoginView } from "./views/login.js";
 import { DashboardView } from "./views/dashboard.js";
 import { CustomersView } from "./views/customers.js";
@@ -64,14 +65,21 @@ class App {
     this.shell?.destroy();
     this.shell = null;
     this.#unsubRealtime?.();
-    const view = new LoginView(this, async (session) => { await this.enter(session.user, true); });
+    const view = new LoginView(this, async (session, gate) => { await this.enter(session.user, true, gate); });
     mount(this.root, view.render());
     if (location.hash) history.replaceState(null, "", location.pathname);
   }
 
-  async enter(user, fresh = false) {
-    const hasCache = await this.store.init(user);
-    await this.outbox.load(user.id);
+  /** gate: وعد بيستنّاه قبل ما يعرض الرئيسية (حركة شاشة الدخول) */
+  async enter(user, fresh = false, gate = null) {
+    const [hasCache] = await Promise.all([this.store.init(user), this.outbox.load(user.id)]);
+    // في بيانات محفوظة على الجهاز: افتح فوراً منها، والتحديث من السيرفر بالخلفية
+    if (hasCache && this.store.profile?.active) {
+      await gate;
+      this.#mountShell(fresh);
+      if (navigator.onLine !== false) this.#backgroundRefresh();
+      return;
+    }
     if (navigator.onLine !== false || !hasCache) {
       try {
         await this.store.refresh();
@@ -86,13 +94,28 @@ class App {
         }
       }
     }
-    const p = this.store.profile;
-    if (!p?.active) { await this.logout(); Toast.error("الحساب موقوف"); return; }
+    if (!this.store.profile?.active) { await this.logout(); Toast.error("الحساب موقوف"); return; }
+    await gate;
+    this.#mountShell(fresh);
+  }
 
+  async #backgroundRefresh() {
+    try {
+      await this.store.refresh();
+      if (!this.store.profile?.active) { await this.logout(); Toast.error("الحساب موقوف"); }
+    } catch (e) {
+      if (e.code === "auth") { await this.logout(); Toast.error(e.message); }
+      // غير هيك: بنكمّل بالبيانات المحفوظة (الشارة بتبيّن إنه مش متزامن)
+    }
+  }
+
+  #mountShell(fresh) {
+    const p = this.store.profile;
     this.shell = new Shell(this);
     mount(this.root, this.shell.element);
     this.#routes();
-    if (fresh) this.router.go(this.homePath(), { replace: true });
+    // بعد الدخول: الرئيسية (بدون ما تنفتح الصفحة مرتين)
+    if (fresh) history.replaceState(null, "", "#" + this.homePath());
     if (!this.#started) { this.#started = true; this.router.start(); } else this.router.resolve();
 
     this.outbox.sync();

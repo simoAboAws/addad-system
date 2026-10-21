@@ -25,6 +25,9 @@ const DENO_BIN = process.env.DENO_BIN ?? "deno";
 const SECRET = "mock-jwt-secret-mock-jwt-secret-1234567890";
 const PUBLISHABLE = "sb_publishable_mock";
 const API_URL = `http://localhost:${API_PORT}`;
+// محاكاة شبكة ضعيفة: تأخير ثابت لكل طلب للموقع والـ API (مثلاً MOCK_LATENCY_MS=350)
+const LATENCY = Number(process.env.MOCK_LATENCY_MS ?? 0);
+const lag = () => (LATENCY ? new Promise((r) => setTimeout(r, LATENCY)) : null);
 
 const sign = (claims, ttl = 3600) => jwt.sign({ aud: "authenticated", ...claims }, SECRET, { expiresIn: ttl });
 const SERVICE_KEY = sign({ role: "service_role" }, 3600 * 24 * 365);
@@ -209,6 +212,7 @@ function proxy(req, res, port, pathName, headers) {
 }
 
 http.createServer(async (req, res) => {
+  await lag();
   const url = new URL(req.url, API_URL);
   if (req.method === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
   try {
@@ -250,7 +254,8 @@ function parseHeaders() {
 }
 const match = (pattern, p) => new RegExp("^" + pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$").test(p);
 
-http.createServer((req, res) => {
+http.createServer(async (req, res) => {
+  await lag();
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   if (p.endsWith("/")) p += "index.html";
   const file = path.join(ROOT, p);
