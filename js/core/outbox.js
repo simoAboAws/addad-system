@@ -35,12 +35,12 @@ export class Outbox extends EventTarget {
   }
 
   /** @param {{id, kind, fn, args, label, customer_id}} item */
-  async add(item) {
-    const full = { ...item, user_id: this.#userId, seq: Date.now() * 1000 + (seqCounter++ % 1000), status: "pending", error: null, created_at: new Date().toISOString() };
+  async add(item, { sync = true } = {}) {
+    const full = { ...item, user_id: this.#userId, seq: Date.now() * 1000 + (seqCounter++ % 1000), status: "pending", error: null, created_at: item.created_at ?? new Date().toISOString() };
     await this.#db.outboxPut(full);
     this.#items.push(full);
     this.#emit();
-    this.sync();
+    if (sync) this.sync();
     return full;
   }
 

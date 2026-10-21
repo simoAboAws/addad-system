@@ -48,8 +48,11 @@ export class CustomerDetail {
         api.select("disconnections", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(10)),
       ]);
       this.#data = { ledger, readings, edits, payments, disc };
+      this.#app.custHistory.put(this.#id, this.#data);
     } catch (e) {
-      this.#data = { error: e.network ? "التفاصيل الكاملة بحاجة نت" : e.message };
+      // بدون نت: التفاصيل المحفوظة على الجهاز من آخر مزامنة
+      const saved = e.network ? await this.#app.custHistory.get(this.#id) : null;
+      this.#data = saved ? { ...saved, offline: true } : { error: e.network ? "تفاصيل هالزبون لسا ما انحفظت على الجهاز. افتحه مرة مع نت" : e.message };
     }
     this.#loading = false;
     this.update();
@@ -97,7 +100,8 @@ export class CustomerDetail {
     if (this.#tab === "info") return this.#info(c);
     if (!this.#data) return h("div", { class: "center-pad" }, spinner());
     if (this.#data.error) return h("p", { class: "muted center-pad", text: this.#data.error });
-    return this.#tab === "ledger" ? this.#ledger() : this.#readings(c);
+    const note = this.#data.offline && h("p", { class: "offline-note", text: "بدون نت: من آخر مزامنة على هالجهاز" });
+    return [note, this.#tab === "ledger" ? this.#ledger() : this.#readings(c)];
   }
 
   #ledger() {

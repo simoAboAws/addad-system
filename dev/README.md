@@ -32,6 +32,7 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    CHROMIUM=... node shots.mjs ahmad ahmad1234 mobile /customers /round      # صور شاشات معيّنة
    CHROMIUM=... node push-e2e.mjs   # إشعارات الجوال: تفعيل، تجربة، دفعة حقيقية، فك التشفير، عرض الـ SW
    CHROMIUM=... node perf.mjs       # قياس السرعة (شغّل الـ mock مع MOCK_LATENCY_MS=300)
+   CHROMIUM=... node offline-e2e.mjs  # بدون نت: جلسة منتهية، كشف زبون، ومزامنة جهازين بالـ QR/SMS
    ```
    e2e.mjs بيفترض شركة فيها مدير `ahmad / ahmad1234` (أنشئها من لوحة المطوّر أو عبر admin-users).
 

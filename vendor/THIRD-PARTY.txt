@@ -1,0 +1,6 @@
+مكتبات خارجية محفوظة محلياً (بدون CDN):
+- supabase.js        — supabase-js (MIT)            https://github.com/supabase/supabase-js
+- jspdf.umd.min.js   — jsPDF (MIT)                   https://github.com/parallax/jsPDF
+- xlsx.full.min.js   — SheetJS Community (Apache-2.0) https://sheetjs.com
+- qrcode.min.js      — qrcode-generator, Kazuhiko Arase (MIT) https://github.com/kazuhikoarase/qrcode-generator
+- jsQR.min.js        — jsQR, Cosmo Wolfe (Apache-2.0) https://github.com/cozmo/jsQR

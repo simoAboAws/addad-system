@@ -8,6 +8,9 @@ import { h, mount } from "./core/dom.js";
 import { Shell } from "./ui/shell.js";
 import { Toast } from "./ui/components.js";
 import "./core/install.js"; // لازم يسجّل beforeinstallprompt من أول لحظة
+import { applyEffect } from "./core/effects.js";
+import { CustomerHistory } from "./core/history.js";
+import { OffSync } from "./core/offsync.js";
 import { LoginView } from "./views/login.js";
 import { DashboardView } from "./views/dashboard.js";
 import { CustomersView } from "./views/customers.js";
@@ -31,6 +34,8 @@ class App {
   store;
   outbox;
   router = new Router();
+  custHistory = new CustomerHistory(this);
+  offsync = new OffSync(this);
   shell = null;
   #unsubRealtime = null;
   #started = false;
@@ -54,7 +59,14 @@ class App {
 
     // تحديث خفيف لما يرجع التطبيق للواجهة
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && navigator.onLine && this.shell) this.store.refresh().catch(() => {});
+      if (document.visibilityState === "visible" && navigator.onLine && this.shell) this.#backgroundRefresh();
+    });
+    // رجع النت: تجديد الجلسة ← رفع العمليات المعلّقة فوراً ← تحديث البيانات
+    window.addEventListener("online", async () => {
+      if (!this.shell) return;
+      await this.api.session();
+      await this.outbox.sync();
+      this.#backgroundRefresh();
     });
     this.api.onAuthChange((event) => {
       if (event === "SIGNED_OUT" && this.shell) this.showLogin();
@@ -82,7 +94,7 @@ class App {
     }
     if (navigator.onLine !== false || !hasCache) {
       try {
-        await this.store.refresh();
+        await this.#refresh();
       } catch (e) {
         if (e.code === "auth") { await this.logout(); Toast.error(e.message); return; }
         if (!hasCache) {
@@ -101,12 +113,27 @@ class App {
 
   async #backgroundRefresh() {
     try {
-      await this.store.refresh();
+      await this.#refresh();
       if (!this.store.profile?.active) { await this.logout(); Toast.error("الحساب موقوف"); }
     } catch (e) {
       if (e.code === "auth") { await this.logout(); Toast.error(e.message); }
-      // غير هيك: بنكمّل بالبيانات المحفوظة (الشارة بتبيّن إنه مش متزامن)
+      // غير هيك (ما في نت مثلاً): بنكمّل بالبيانات المحفوظة، والشارة بتبيّن إنه مش متزامن
     }
+  }
+
+  /** تحديث من السيرفر. التوكن المنتهي بيتجدد بدل الخروج، والعمليات المعلّقة بتضل ظاهرة */
+  async #refresh() {
+    try {
+      await this.store.refresh();
+    } catch (e) {
+      if (e.code !== "auth") throw e;
+      const s = await this.api.recoverSession();
+      if (s === "offline") throw Object.assign(new Error("ما في نت"), { network: true });
+      if (s === "invalid") throw e;
+      await this.store.refresh();
+    }
+    for (const it of this.outbox.items) applyEffect(this.store, it);
+    this.custHistory.prefetch();
   }
 
   #mountShell(fresh) {

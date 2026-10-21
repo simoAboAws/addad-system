@@ -1,7 +1,7 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
 // ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
 //    (بيحدّث كمان روابط modulepreload بـ index.html).
-const VERSION = "addad-65c93230dc";
+const VERSION = "addad-d2b4ff238a";
 const SHELL = [
   "./",
   "index.html",
@@ -12,11 +12,14 @@ const SHELL = [
   "js/core/api.js",
   "js/core/billing.js",
   "js/core/dom.js",
+  "js/core/effects.js",
   "js/core/exporter.js",
   "js/core/format.js",
+  "js/core/history.js",
   "js/core/install.js",
   "js/core/localdb.js",
   "js/core/logo.js",
+  "js/core/offsync.js",
   "js/core/outbox.js",
   "js/core/pdf.js",
   "js/core/push.js",
@@ -37,13 +40,16 @@ const SHELL = [
   "js/views/messages.js",
   "js/views/more.js",
   "js/views/notifications.js",
+  "js/views/offsync.js",
   "js/views/outbox.js",
   "js/views/platform.js",
   "js/views/reports.js",
   "js/views/round.js",
   "js/views/settings.js",
   "js/views/staff.js",
+  "vendor/jsQR.min.js",
   "vendor/jspdf.umd.min.js",
+  "vendor/qrcode.min.js",
   "vendor/supabase.js",
   "vendor/xlsx.full.min.js",
   "fonts/plex-arabic-arabic-400.woff2",

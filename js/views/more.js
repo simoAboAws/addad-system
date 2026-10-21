@@ -2,6 +2,7 @@
 import { h, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { installButton } from "../core/install.js";
+import { openOffSync } from "./offsync.js";
 
 export class MoreView {
   #el;
@@ -20,7 +21,8 @@ export class MoreView {
           c && h("p", { class: "muted", text: `${c.name}${c.expires_at ? " · الاشتراك لـ " + Fmt.date(c.expires_at) : ""}` }))),
       h("nav", { class: "card menu" },
         items.map((i) => link(i.path, i.label, i.icon)),
-        !s.isPlatform && link("/outbox", "المزامنة والعمليات المعلّقة", "refresh")),
+        !s.isPlatform && link("/outbox", "المزامنة والعمليات المعلّقة", "refresh"),
+        !s.isPlatform && h("button", { class: "menu-item", on: { click: () => openOffSync(app) } }, icon("zap", 22), h("span", { text: "مزامنة بدون إنترنت" }), icon("chevronLeft", 18, "menu-item__chev"))),
       h("div", { class: "card menu" },
         installButton({ cls: "menu-item menu-item--install", label: "ثبّت التطبيق على جهازك", iconSize: 22 }),
         h("button", { class: "menu-item", on: { click: () => app.toggleTheme() } }, icon("moon", 22), h("span", { text: "الوضع الداكن / الفاتح" })),

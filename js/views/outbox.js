@@ -2,6 +2,7 @@
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Modal, Toast, emptyState, badge, sectionTitle, busy } from "../ui/components.js";
+import { openOffSync } from "./offsync.js";
 
 export class OutboxView {
   #app;
@@ -29,11 +30,13 @@ export class OutboxView {
     mount(this.#el, h("section", { class: "card" },
       sectionTitle(store.state.online ? "متصل بالإنترنت 🟢" : "بدون إنترنت 🟡", syncBtn),
       h("p", { class: "muted small", text: "القراءات والدفعات بتنحفظ على الجهاز أولاً، وبتوصل للسيرفر تلقائياً أول ما يرجع النت. ما في شي بيتكرر." }),
+      h("button", { class: "btn btn--ghost btn--block offsync-open", type: "button", on: { click: () => openOffSync(this.#app) } },
+        icon("zap", 20), h("span", { text: "مزامنة بدون إنترنت (بين الأجهزة)" })),
       !items.length ? emptyState("كل شي متزامن ✅", "check") :
         h("ul", { class: "outbox-list" }, items.map((i) => h("li", { class: "outbox-item" },
           h("div", {}, h("strong", { text: i.label }), h("span", { class: "muted small", text: ` · ${Fmt.dateTime(i.created_at)}` }),
             i.error && h("p", { class: "text-danger small", text: i.error })),
-          i.status === "failed" ? badge("فشلت", "danger") : badge("بالانتظار", "warn"),
+          i.status === "failed" ? badge("فشلت", "danger") : badge(i.imported ? "وصلت من جهاز ثاني" : "بالانتظار", "warn"),
           i.status === "failed" && h("div", { class: "row-actions" },
             h("button", { class: "btn btn--sm btn--ghost", text: "إعادة", on: { click: () => outbox.retry(i.id) } }),
             h("button", { class: "btn btn--sm btn--danger-ghost", text: "حذف", on: { click: async () => {

@@ -2,6 +2,7 @@
 import { CONFIG } from "../config.js";
 
 export const USER_DOMAIN = "addad.local";
+const STORAGE_KEY = "addad.auth";
 
 export class ApiError extends Error {
   constructor(message, { code = null, network = false, status = 0 } = {}) {
@@ -20,7 +21,7 @@ export class Api {
   constructor() {
     if (!window.supabase?.createClient) throw new Error("مكتبة Supabase غير محمّلة");
     this.#sb = window.supabase.createClient(CONFIG.url, CONFIG.key, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: "addad.auth" },
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: STORAGE_KEY },
       realtime: { params: { eventsPerSecond: 5 } },
     });
   }
@@ -45,6 +46,11 @@ export class Api {
     return new ApiError(msg, { code: error.hint || error.code || null, status });
   }
 
+  /** بدون نت: فشل فوري بدل ما الطلب يعلق (supabase-js بيستنّى تجديد التوكن) */
+  static #offline() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ApiError("ما في اتصال بالإنترنت", { network: true });
+  }
+
   // ---------- الدخول ----------
   async signIn(username, password) {
     const { data, error } = await this.#sb.auth.signInWithPassword({ email: Api.usernameToEmail(username), password });
@@ -60,11 +66,32 @@ export class Api {
   }
 
   async session() {
+    // بدون نت: ما بنستنّى supabase-js (لما التوكن منتهي بيضل يحاول يجدّده حوالي 30 ثانية)
+    if (navigator.onLine !== false) {
+      try {
+        const res = await Promise.race([this.#sb.auth.getSession(), new Promise((r) => setTimeout(() => r(null), 4000))]);
+        if (res?.data?.session) return res.data.session;
+        if (res && !res.error) return null; // ما في جلسة أصلاً (أو انلغت)
+      } catch { /* الشبكة */ }
+    }
+    // بدون نت والتوكن انتهى: الجلسة المحفوظة بتضل صالحة على الجهاز، وبتتجدد لحالها أول ما يرجع النت.
+    // (لو الجلسة انلغت فعلاً، supabase-js بيمسحها وبيطلع شاشة الدخول.)
     try {
-      const { data } = await this.#sb.auth.getSession();
-      return data.session;
-    } catch {
-      return null;
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+      if (saved?.user?.id && saved.refresh_token) return { ...saved, offline: true };
+    } catch { /* ما في جلسة */ }
+    return null;
+  }
+
+  /** بعد خطأ «جلسة منتهية»: بنحاول نجدّدها. "ok" | "offline" | "invalid" */
+  async recoverSession() {
+    try {
+      const { data, error } = await this.#sb.auth.refreshSession();
+      if (data?.session) return "ok";
+      if (error && (NETWORK_RE.test(error.message) || error.status === 0 || navigator.onLine === false)) return "offline";
+      return "invalid";
+    } catch (e) {
+      return NETWORK_RE.test(String(e?.message)) ? "offline" : "invalid";
     }
   }
 
@@ -74,6 +101,7 @@ export class Api {
 
   // ---------- البيانات ----------
   async rpc(fn, args = {}) {
+    Api.#offline();
     let res;
     try {
       res = await this.#sb.rpc(fn, args);
@@ -86,6 +114,7 @@ export class Api {
 
   /** select مع دالة بناء: api.select("customers", q => q.eq("id", x)) */
   async select(table, build = (q) => q, columns = "*") {
+    Api.#offline();
     let res;
     try {
       res = await build(this.#sb.from(table).select(columns));
@@ -107,17 +136,20 @@ export class Api {
   }
 
   async insert(table, row) {
+    Api.#offline();
     const res = await this.#sb.from(table).insert(row).select().single();
     if (res.error) throw Api.#wrap(res.error, res.status);
     return res.data;
   }
 
   async remove(table, id) {
+    Api.#offline();
     const res = await this.#sb.from(table).delete().eq("id", id);
     if (res.error) throw Api.#wrap(res.error, res.status);
   }
 
   async invoke(fn, body) {
+    Api.#offline();
     let res;
     try {
       res = await this.#sb.functions.invoke(fn, { body });
