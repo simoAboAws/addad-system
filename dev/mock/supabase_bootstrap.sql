@@ -55,3 +55,13 @@ do $$ begin
     create publication supabase_realtime;
   end if;
 end $$;
+
+-- pg_net مقلّد: الطلبات بتنحفظ بطابور، والبوابة (mock/server.mjs) بتبعتها (زي العامل الخلفي بـ pg_net الحقيقي)
+create schema if not exists net;
+create table if not exists net._mock_queue (
+  id bigserial primary key, url text not null, body jsonb, headers jsonb, created_at timestamptz default now());
+create or replace function net.http_post(url text, body jsonb default '{}', params jsonb default '{}',
+  headers jsonb default '{"Content-Type": "application/json"}', timeout_milliseconds int default 5000)
+returns bigint language sql as $$
+  insert into net._mock_queue(url, body, headers) values (url, body, headers) returning id
+$$;

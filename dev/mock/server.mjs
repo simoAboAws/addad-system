@@ -82,6 +82,27 @@ http.createServer(async (req, res) => {
   res.end("-100");
 }).listen(TWEETSMS_PORT);
 
+// ---------- خدمة Push مقلّدة (بدل FCM/Apple) ----------
+// الاشتراكات بالتجربة بتكون https://push.mock/<id>، والدالة بتتحوّل لهون (PUSH_TEST_REDIRECT).
+// /push/gone-* بيرجع 410 (جهاز لغى الاشتراك). السجل: GET /__log
+const PUSH_PORT = API_PORT + 6;
+const pushLog = [];
+http.createServer(async (req, res) => {
+  if (req.method === "GET" && req.url === "/__log") return send(res, 200, pushLog);
+  const body = await readBody(req);
+  pushLog.push({ path: req.url, headers: req.headers, body: body.toString("base64"), at: Date.now() });
+  res.writeHead(req.url.startsWith("/push/gone-") ? 410 : 201).end();
+}).listen(PUSH_PORT);
+
+// ---------- عامل pg_net المقلّد: بيبعت طلبات net.http_post من الطابور ----------
+setInterval(async () => {
+  let rows = [];
+  try { ({ rows } = await pool.query("delete from net._mock_queue returning *")); } catch { return; }
+  for (const r of rows) {
+    fetch(r.url, { method: "POST", headers: r.headers ?? {}, body: JSON.stringify(r.body ?? {}) }).catch(() => {});
+  }
+}, 400);
+
 const FUNCTIONS = {};
 const fnDir = path.join(ROOT, "supabase/functions");
 let fnPort = API_PORT + 10;
@@ -93,6 +114,7 @@ for (const name of fs.readdirSync(fnDir)) {
   startChild(DENO_BIN, ["run", "-A", "--quiet", "--node-modules-dir=none", path.join(ROOT, "dev/mock/deno_wrapper.ts"), entry], {
     PORT: String(port), SUPABASE_URL: API_URL, SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
     SUPABASE_ANON_KEY: PUBLISHABLE, TWEETSMS_BASE: `http://127.0.0.1:${TWEETSMS_PORT}/api.php`,
+    PUSH_TEST_REDIRECT: `http://127.0.0.1:${PUSH_PORT}`,
   });
 }
 

@@ -606,6 +606,12 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .msg-log__info span { font-size: 12.5px; }
 
 /* ---------- عام ---------- */
+.push-card { display: grid; gap: 12px; }
+.push-card__head { display: flex; gap: 12px; align-items: flex-start; }
+.push-card__head p { margin: 4px 0 0; }
+.push-card__icon { font-size: 26px; line-height: 1; }
+.push-card__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 599px) { .push-card__actions .btn { flex: 1 1 100%; } }
 .notif { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); align-items: start; }
 .notif.is-unread { background: linear-gradient(to left, var(--amber-soft), transparent 70%); }
 .notif__icon { font-size: 20px; }

@@ -1,7 +1,7 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت.
 // الطلبات: من الشبكة أولاً (عشان التحديثات توصل فوراً)، وإذا ما في نت أو الشبكة بطيئة، من الكاش.
 // ⚠️ لما تضيف ملف جديد للموقع، ضيفه لـ SHELL تحت وزيد VERSION.
-const VERSION = "addad-v3";
+const VERSION = "addad-v4";
 const SHELL = [
   "./",
   "index.html",
@@ -20,6 +20,7 @@ const SHELL = [
   "js/core/logo.js",
   "js/core/outbox.js",
   "js/core/pdf.js",
+  "js/core/push.js",
   "js/core/router.js",
   "js/core/store.js",
   "js/ui/components.js",
@@ -97,5 +98,34 @@ self.addEventListener("fetch", (event) => {
       if (req.mode === "navigate") return (await cache.match("index.html")) ?? Response.error();
       return Response.error();
     }
+  })());
+});
+
+// ---------- إشعارات الجوال (Web Push) ----------
+self.addEventListener("push", (event) => {
+  let p = {};
+  try { p = event.data?.json() ?? {}; } catch { p = { title: "عدّاد", body: event.data?.text() ?? "" }; }
+  event.waitUntil(self.registration.showNotification(p.title || "عدّاد", {
+    body: p.body || "",
+    tag: p.tag || undefined,
+    dir: "rtl",
+    lang: "ar",
+    icon: "icons/icon-192.png",
+    badge: "icons/icon-192.png",
+    data: { url: typeof p.url === "string" && p.url.startsWith("#/") ? p.url : "#/notifications" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL("./" + event.notification.data.url, self.registration.scope).href;
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const win = wins.find((w) => w.url.startsWith(self.registration.scope));
+    if (win) {
+      await win.focus();
+      return win.navigate(target).catch(() => win.postMessage({ type: "navigate", url: event.notification.data.url }));
+    }
+    return self.clients.openWindow(target);
   })());
 });

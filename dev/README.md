@@ -15,6 +15,7 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    psql -h /tmp -p 54329 -U postgres -f dev/mock/supabase_bootstrap.sql
    psql -h /tmp -p 54329 -U postgres -f supabase/schema.sql
    psql -h /tmp -p 54329 -U postgres -f dev/tests/db_test.sql      # اختبار المحاسب والصلاحيات (بيرجع كل شي)
+   psql -h /tmp -p 54329 -U postgres -f dev/tests/push_test.sql    # اختبار إشعارات الجوال (pg_net مقلّد)
    sed "s/'CHANGE-ME-123'/'devpass123'/" supabase/first_admin.sql | psql -h /tmp -p 54329 -U postgres
    ```
 3. PostgREST v12 (ملف تنفيذي من GitHub releases) ثم:
@@ -28,9 +29,12 @@ Postgres محلي + PostgREST حقيقي + Edge Functions الحقيقية عب�
    ```bash
    CHROMIUM=/opt/pw-browsers/chromium-1194/chrome-linux/chrome node e2e.mjs   # سيناريو كامل، الصور بـ dev/out
    CHROMIUM=... node shots.mjs ahmad ahmad1234 mobile /customers /round      # صور شاشات معيّنة
+   CHROMIUM=... node push-e2e.mjs   # إشعارات الجوال: تفعيل، تجربة، دفعة حقيقية، فك التشفير، عرض الـ SW
    ```
    e2e.mjs بيفترض شركة فيها مدير `ahmad / ahmad1234` (أنشئها من لوحة المطوّر أو عبر admin-users).
 
 ## ملاحظات
 - Realtime مش مقلّد (أخطاء WebSocket بالكونسول طبيعية هون).
+- Web Push: pg_net مقلّد (طابور `net._mock_queue` بتبعته البوابة)، وخدمة Push مقلّدة على المنفذ 54327 (`/__log`).
+  المتصفح الـ headless ما عنده FCM، فـ push-e2e.mjs بيستبدل `pushManager.subscribe` باشتراك على `https://push.mock`.
 - `make-icons.mjs` بيولّد أيقونات PNG من `icons/favicon.svg`.

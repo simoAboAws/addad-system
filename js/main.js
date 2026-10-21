@@ -197,6 +197,10 @@ class App {
 
   #registerServiceWorker() {
     if (!("serviceWorker" in navigator)) return;
+    // الضغط على إشعار الجوال والتطبيق مفتوح (لو المتصفح ما سمح للـ SW يغيّر الصفحة)
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data?.type === "navigate" && typeof e.data.url === "string" && e.data.url.startsWith("#/")) location.hash = e.data.url;
+    });
     navigator.serviceWorker.register("sw.js").then((reg) => {
       reg.addEventListener("updatefound", () => {
         const w = reg.installing;

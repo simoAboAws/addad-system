@@ -1,7 +1,8 @@
 // الإشعارات + سجل التدقيق (مين، شو، قبل وبعد، الوقت)
 import { h, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { emptyState, spinner, sectionTitle, Toast } from "../ui/components.js";
+import { PushClient } from "../core/push.js";
+import { emptyState, spinner, sectionTitle, Toast, busy } from "../ui/components.js";
 
 const ENTITY = { customers: "زبون", readings: "قراءة", payments: "دفعة", company_settings: "الإعدادات", profiles: "حساب", cycles: "دورة", disconnections: "فصل/توصيل", companies: "الشركة", expenses: "مصروف", main_meter_readings: "العداد الرئيسي" };
 const ACTION = { insert: "إضافة", update: "تعديل", delete: "حذف" };
@@ -14,6 +15,8 @@ export class NotificationsView {
   #tab = "notes";
   #body;
   #profiles = {};
+  #push;
+  #pushCard;
 
   constructor(app) {
     this.#app = app;
@@ -24,8 +27,53 @@ export class NotificationsView {
         tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b === e.currentTarget));
         this.#load();
       } } })));
-    this.#el = h("div", { class: "page" }, h("section", { class: "card" }, tabs, this.#body));
+    this.#push = new PushClient(app.api);
+    this.#pushCard = h("section", { class: "card push-card" });
+    this.#el = h("div", { class: "page" }, this.#pushCard, h("section", { class: "card" }, tabs, this.#body));
+    this.#drawPush();
     this.#load();
+  }
+
+  // ---------- إشعارات الجوال لهالجهاز ----------
+  async #drawPush() {
+    let st;
+    try { st = await this.#push.status(); } catch { st = "unsupported"; }
+    const TEXT = {
+      on: ["مفعّلة على هالجهاز ✅", "بيوصلك إشعار على الجوال حتى لو التطبيق مسكّر: تعديل قراءة، دفعة، اكتمال القراءات، انتهاء مهلة السداد، فشل رسالة."],
+      off: ["مش مفعّلة على هالجهاز", "فعّلها عشان يوصلك المهم على الجوال حتى لو التطبيق مسكّر."],
+      denied: ["الإشعارات مرفوضة من المتصفح", "افتح إعدادات المتصفح أو الجوال ← الإشعارات ← اسمح لعدّاد، وبعدها ارجع هون."],
+      "ios-home": ["على الآيفون: أضف التطبيق للشاشة الرئيسية أولاً", "من Safari: زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، وافتح عدّاد من الأيقونة وفعّل الإشعارات من هون."],
+      unsupported: ["هالمتصفح ما بيدعم إشعارات الجوال", "جرّب Chrome على أندرويد أو الكمبيوتر، أو التطبيق المضاف للشاشة الرئيسية على الآيفون."],
+    }[st];
+    const actions = [];
+    if (st === "off") {
+      actions.push(h("button", { class: "btn btn--primary", text: "تفعيل إشعارات الجوال", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.enable(), "تفعّلت إشعارات الجوال ✅") } }));
+    }
+    if (st === "on") {
+      actions.push(
+        h("button", { class: "btn btn--primary", text: "إشعار تجربة", on: { click: (e) => this.#pushAction(e.currentTarget, async () => {
+          const r = await this.#push.test();
+          if (!r.sent) throw new Error("ما وصل الإشعار للجهاز، جرّب توقف الإشعارات وترجع تفعّلها");
+        }, "انبعت إشعار التجربة، لازم يوصلك هلأ") } }),
+        h("button", { class: "btn btn--ghost", text: "إيقاف على هالجهاز", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.disable(), "توقفت إشعارات الجوال على هالجهاز") } }));
+    }
+    mount(this.#pushCard,
+      h("div", { class: "push-card__head" },
+        h("span", { class: "push-card__icon", text: st === "on" ? "🔔" : "🔕" }),
+        h("div", {},
+          h("strong", { text: "إشعارات الجوال: " + TEXT[0] }),
+          h("p", { class: "muted small", text: TEXT[1] }))),
+      actions.length ? h("div", { class: "push-card__actions" }, actions) : null);
+  }
+
+  async #pushAction(btn, fn, okText) {
+    try {
+      await busy(btn, fn);
+      Toast.ok(okText);
+    } catch (e) {
+      Toast.error(e.network ? "بحاجة نت" : e.message);
+    }
+    this.#drawPush();
   }
 
   get element() { return this.#el; }
