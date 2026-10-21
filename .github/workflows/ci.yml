@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 ما بيدعم ubuntu-latest (26.04) لسا
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       postgres:
@@ -21,7 +22,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["54329:5432"]
         options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
