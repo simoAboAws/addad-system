@@ -10,7 +10,7 @@
   - `summary.txt`: أعداد الصفوف ووقت النسخة.
 
 ## التجهيز (مرة وحدة)
-1. **Supabase ← Project Settings ← Database:** إذا ما بتعرف كلمة مرور القاعدة، اكبس **Reset database password** واحفظها.
+1. **Supabase ← Project Settings ← Database:** إذا ما بتعرف كلمة مرور القاعدة، اكبس **Reset database password** ← **Generate a password** (أحرف وأرقام بس، بدون رموز) واحفظها. استنّى دقيقتين قبل ما تجرّب.
 2. **Supabase ← زر Connect (فوق) ← Session pooler:** انسخ الرابط، وبدّل `[YOUR-PASSWORD]` بكلمة المرور.
    - لازم **Session pooler** بالزبط (مش Direct connection): أجهزة GitHub ما بتدعم IPv6.
 3. **GitHub ← المستودع ← Settings ← Secrets and variables ← Actions ← New repository secret:**
@@ -18,6 +18,13 @@
    - `BACKUP_PASSPHRASE` = كلمة سر طويلة (16 خانة أو أكثر) من اختيارك.
 4. ⚠️ **احفظ `BACKUP_PASSPHRASE` بمكان آمن برّا GitHub** (دفتر، مدير كلمات مرور). بدونها **ولا نسخة بتنفتح**.
 5. Actions ← Nightly backup ← **Run workflow** للتجربة، ولازم يطلع ✅.
+
+## أخطاء صارت وحلّها
+- `BACKUP_PASSPHRASE لازم 16 خانة على الأقل` ← كلمة سر القفل قصيرة: حدّث السر بكلمة أطول.
+- `password authentication failed for user "postgres"` ← كلمة مرور القاعدة بالرابط غلط (أو القوسين `[ ]` لسا موجودين): اعمل كلمة مرور جديدة من Generate وحدّث `SUPABASE_DB_URL`.
+
+## ✅ الحالة
+- انجهّزت ونجحت أول نسخة حقيقية بـ 22/10/2026 (حوالي 137 KB).
 
 ## الاسترجاع (وقت الطوارئ)
 > الأفضل تعملها مع Claude. هاي الخطوات للمرجع.
