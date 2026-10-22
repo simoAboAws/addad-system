@@ -29,14 +29,14 @@ export class CashboxView {
         api.select("cash_closings", (q) => q.eq("company_id", store.profile.company_id), "cycle_id"),
       ]);
       this.#cycles = cycles;
-      if (!cycles.length) { mount(this.#body, emptyState("لسا ما في دورات", "wallet")); return; }
+      if (!cycles.length) { mount(this.#body, emptyState("لا توجد دورات بعد", "wallet")); return; }
       // الافتراضي: آخر دورة خلصت وما انطابق صندوقها، وإلا الدورة الحالية
       const closed = new Set(closings.map((c) => c.cycle_id));
       const pending = cycles.slice(1).find((c) => !closed.has(c.id));
       this.#cycleId ??= (pending ?? cycles[0]).id;
       await this.#load();
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "الصندوق بحاجة نت" : e.message }));
+      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "يتطلب صندوق الدورة اتصالاً بالإنترنت" : e.message }));
     }
   }
 
@@ -76,7 +76,7 @@ export class CashboxView {
     }
 
     const select = h("select", { class: "input input--sm", attrs: { "aria-label": "الدورة" } },
-      this.#cycles.map((c) => h("option", { value: c.id, text: `دورة ${c.number} · ${Fmt.dayDate(c.scheduled_date)}`, selected: c.id === cycle.id })));
+      this.#cycles.map((c) => h("option", { value: c.id, text: `الدورة ${c.number} · ${Fmt.dayDate(c.scheduled_date)}`, selected: c.id === cycle.id })));
     select.addEventListener("change", () => { this.#cycleId = select.value; this.#load().catch((e) => Toast.error(e.message)); });
 
     const card = (label, value, cls, sub) => h("div", { class: `stat-card stat-card--${cls}` },
@@ -87,25 +87,25 @@ export class CashboxView {
       h("section", { class: "card" },
         sectionTitle("صندوق الدورة", h("div", { class: "row-actions" }, select,
           h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#export(cycle, payments, who, cust) } }, icon("download", 16), h("span", { text: "Excel" })))),
-        h("p", { class: "muted", text: `من ${Fmt.dayDate(from)} ${Fmt.time(from)} لحد ${to ? `${Fmt.dayDate(to)} ${Fmt.time(to)} (فتح دورة ${next.number})` : "هلأ (الدورة لسا مفتوحة)"}` })),
+        h("p", { class: "muted", text: `من ${Fmt.dayDate(from)} ${Fmt.time(from)} حتى ${to ? `${Fmt.dayDate(to)} ${Fmt.time(to)} (بدء الدورة ${next.number})` : "الآن (الدورة ما زالت مفتوحة)"}` })),
       h("section", { class: "stat-cards" },
-        card("نقدي 💵", cash, "teal", count("cash")),
+        card("نقدي", cash, "teal", count("cash")),
         card("جوال باي", sum(valid, "jawwal_pay"), "amber", count("jawwal_pay")),
         card("بال باي", sum(valid, "palpay"), "navy", count("palpay")),
         card("المجموع", sum(valid), "navy", `${valid.length} دفعة`)),
       this.#closingCard(cycle, cash, closing, !!to),
       h("section", { class: "card" }, sectionTitle("حسب المحصّل"),
-        !valid.length ? emptyState("ما في دفعات بهالدورة", "wallet") :
+        !valid.length ? emptyState("لا توجد دفعات في هذه الدورة", "wallet") :
           h("div", { class: "cash-table" },
             h("div", { class: "cash-table__head" }, ["المحصّل", "نقدي", "جوال باي", "بال باي", "المجموع"].map((t) => h("span", { text: t }))),
             Object.entries(byCollector).map(([k, v]) => h("div", { class: "cash-table__row" },
               h("strong", { text: who[k] ?? "حساب محذوف" }), h("span", { text: Fmt.money(v.cash) }), h("span", { text: Fmt.money(v.jawwal_pay) }),
               h("span", { text: Fmt.money(v.palpay) }), h("strong", { text: Fmt.money(v.cash + v.jawwal_pay + v.palpay) }))))),
       h("section", { class: "card" }, sectionTitle(`الدفعات (${payments.length})`),
-        !payments.length ? emptyState("ما في دفعات", "wallet") :
+        !payments.length ? emptyState("لا توجد دفعات", "wallet") :
           h("ul", { class: "ledger" }, payments.map((p) => h("li", { class: `ledger__row ${p.reversed ? "is-reversed" : ""}` },
             h("div", { class: "ledger__info" },
-              h("strong", { text: cust[p.customer_id]?.name ?? "زبون" }),
+              h("strong", { text: cust[p.customer_id]?.name ?? "مشترك" }),
               h("span", { class: "muted", text: [Fmt.dateTime(p.created_at), METHODS[p.method], who[p.created_by], p.reference, p.reversed && "ملغاة"].filter(Boolean).join(" · ") })),
             h("span", { class: "amount amount--credit", text: Fmt.money(p.amount) }),
             h("span", {}), h("span", {}))))));
@@ -113,37 +113,37 @@ export class CashboxView {
 
   #closingCard(cycle, expected, closing, ended) {
     const { store, api } = this.#app;
-    const actual = input({ name: "actual", inputmode: "decimal", dir: "ltr", placeholder: "المبلغ اللي معك" });
+    const actual = input({ name: "actual", inputmode: "decimal", dir: "ltr", placeholder: "المبلغ الموجود لديك" });
     const note = input({ name: "note", placeholder: "ملاحظة (اختياري)" });
     const diffLine = h("p", { class: "cash-diff" });
     const upd = () => {
       const v = Number(Fmt.digits(actual.value));
       if (actual.value === "" || !Number.isFinite(v)) { diffLine.textContent = ""; diffLine.className = "cash-diff"; return; }
       const d = Math.round((v - expected) * 100) / 100;
-      diffLine.textContent = d === 0 ? "مطابق تماماً ✅" : d > 0 ? `زيادة ${Fmt.money(d)}` : `ناقص ${Fmt.money(-d)}`;
+      diffLine.textContent = d === 0 ? "مطابق تماماً" : d > 0 ? `زيادة ${Fmt.money(d)}` : `عجز ${Fmt.money(-d)}`;
       diffLine.className = `cash-diff cash-diff--${d === 0 ? "ok" : d > 0 ? "warn" : "bad"}`;
     };
     actual.addEventListener("input", upd);
     const save = h("button", { class: "btn btn--primary", disabled: !store.writable }, icon("check", 18), h("span", { text: closing ? "تحديث المطابقة" : "مطابقة الصندوق" }));
     save.addEventListener("click", () => busy(save, async () => {
       const v = Number(Fmt.digits(actual.value));
-      if (actual.value === "" || !Number.isFinite(v) || v < 0) { Toast.error("اكتب المبلغ النقدي اللي عدّيته"); return; }
+      if (actual.value === "" || !Number.isFinite(v) || v < 0) { Toast.error("يُرجى إدخال المبلغ النقدي المعدود"); return; }
       try {
         await api.rpc("close_cashbox", { p_cycle: cycle.id, p_actual_cash: v, p_note: note.value.trim() });
-        Toast.ok("انحفظت مطابقة الصندوق");
+        Toast.ok("تم حفظ مطابقة الصندوق");
         await this.#load();
       } catch (e) { Toast.error(e.message); }
     }));
     const d = closing ? Number(closing.difference) : null;
     return h("section", { class: "card cash-close" },
-      sectionTitle("مطابقة الكاش", closing && badge(d === 0 ? "مطابق ✅" : d > 0 ? `زيادة ${Fmt.money(d)}` : `ناقص ${Fmt.money(-d)}`, d === 0 ? "ok" : d > 0 ? "warn" : "danger")),
-      h("div", { class: "cash-close__expected" }, h("span", { class: "muted", text: "النقدي المفروض يكون معك" }), h("strong", { text: Fmt.money(expected) })),
+      sectionTitle("مطابقة النقد", closing && badge(d === 0 ? "مطابق" : d > 0 ? `زيادة ${Fmt.money(d)}` : `عجز ${Fmt.money(-d)}`, d === 0 ? "ok" : d > 0 ? "warn" : "danger")),
+      h("div", { class: "cash-close__expected" }, h("span", { class: "muted", text: "المبلغ النقدي المتوقع" }), h("strong", { text: Fmt.money(expected) })),
       closing && h("p", { class: "muted small", text: `آخر مطابقة ${Fmt.dateTime(closing.created_at)}: المعدود ${Fmt.money(closing.actual_cash)} من أصل ${Fmt.money(closing.expected_cash)}${closing.note ? " · " + closing.note : ""}` }),
-      !ended && h("p", { class: "muted small", text: "الدورة لسا مفتوحة: الأفضل تطابق يوم القراءة بعد ما تفتح الدورة الجديدة." }),
+      !ended && h("p", { class: "muted small", text: "الدورة ما زالت مفتوحة. يُفضّل إجراء المطابقة يوم القراءة بعد بدء الدورة الجديدة." }),
       h("div", { class: "form-grid" }, field("النقدي المعدود (₪)", actual), field("ملاحظة", note)),
       diffLine,
       h("div", { class: "row-actions" }, save),
-      h("p", { class: "muted small", text: "جوال باي وبال باي بيوصلوا عالحساب مباشرة، فالمطابقة للكاش بس." }));
+      h("p", { class: "muted small", text: "تُودَع دفعات جوال باي وبال باي في الحساب مباشرة، لذا تقتصر المطابقة على النقد." }));
   }
 
   async #export(cycle, payments, who, cust) {

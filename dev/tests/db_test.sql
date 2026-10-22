@@ -48,7 +48,7 @@ select save_customer(jsonb_build_object('id',(select id from customers where nam
 do $$ begin
   perform save_customer(jsonb_build_object('id',(select id from customers where name='خالد'),'name','خالد','national_id','123456782'));
   raise exception 'duplicate id allowed';
-exception when others then assert sqlerrm like '%مسجّل لزبون ثاني%', sqlerrm; end $$;
+exception when others then assert sqlerrm like '%مسجّل لمشترك آخر%', sqlerrm; end $$;
 do $$ begin
   perform save_customer(jsonb_build_object('id',(select id from customers where name='خالد'),'name','خالد','national_id','12ab'));
   raise exception 'bad id allowed';
@@ -83,7 +83,7 @@ begin
   exception when others then assert sqlerrm like '%صلاحية%', sqlerrm; end;
   -- تعديل بدون سبب
   begin perform edit_reading((select id from readings where customer_id=m), 1432, ''); raise exception 'reason';
-  exception when others then assert sqlerrm like '%إجباري%', sqlerrm; end;
+  exception when others then assert sqlerrm like '%مطلوب%', sqlerrm; end;
   res := edit_reading((select id from readings where customer_id=m), 1432.5, 'خطأ كتابة');
   assert (res->>'balance')::numeric = 27, res::text;
 end $$;

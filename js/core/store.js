@@ -66,7 +66,7 @@ export class Store extends EventTarget {
       if (/app_bootstrap|PGRST202|Could not find the function/i.test(`${e.message} ${e.code}`)) return null;
       throw e;
     }
-    if (!data?.profile) throw new Error("ما في ملف لهالحساب. شغّل schema.sql وأنشئ الحساب من جديد");
+    if (!data?.profile) throw new Error("لا يوجد ملف تعريف لهذا الحساب. يُرجى تشغيل schema.sql ثم إنشاء الحساب مجدداً");
     const patch = { profile: data.profile };
     if (data.profile.company_id) {
       Object.assign(patch, { company: data.company ?? null, settings: data.settings ?? null, cycle: data.cycle ?? null, customers: data.customers ?? [] });
@@ -78,7 +78,7 @@ export class Store extends EventTarget {
   async #refreshSlow() {
     const uid = this.state.user.id;
     const [profile] = await this.#api.select("profiles", (q) => q.eq("id", uid));
-    if (!profile) throw new Error("ما في ملف لهالحساب. شغّل schema.sql وأنشئ الحساب من جديد");
+    if (!profile) throw new Error("لا يوجد ملف تعريف لهذا الحساب. يُرجى تشغيل schema.sql ثم إنشاء الحساب مجدداً");
     const patch = { profile };
     if (profile.company_id) {
       const cid = profile.company_id;

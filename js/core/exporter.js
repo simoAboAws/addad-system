@@ -4,8 +4,8 @@ import { loadScript, downloadFile, PdfTable } from "./pdf.js";
 import { Toast } from "../ui/components.js";
 
 const STATUS = { active: "فعّال", disconnected: "مفصول", archived: "مؤرشف" };
-const PAY = { paid: "سدّد", partial: "جزئي", late: "متأخر", due: "مستحق" };
-const COMP = { good: "ملتزم", medium: "أحياناً بيتأخر", bad: "متعثر" };
+const PAY = { paid: "مسدَّد", partial: "مسدَّد جزئياً", late: "متأخر عن السداد", due: "مستحق" };
+const COMP = { good: "ملتزم بالسداد", medium: "يتأخر أحياناً", bad: "متعثر" };
 const METHOD = { cash: "نقدي", jawwal_pay: "جوال باي", palpay: "بال باي" };
 const KIND = { invoice: "فاتورة", payment: "دفعة", new_sub_fee: "رسوم اشتراك جديد", adjustment: "تسوية", opening_balance: "رصيد افتتاحي", reversal: "إلغاء دفعة" };
 
@@ -21,7 +21,7 @@ export class Exporter {
     const wb = XLSX.utils.book_new();
     wb.Workbook = { Views: [{ RTL: true }] };
     for (const [name, rows] of Object.entries(sheets)) {
-      const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ "": "لا يوجد بيانات" }]);
+      const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ "": "لا توجد بيانات" }]);
       const keys = Object.keys(rows[0] ?? {});
       ws["!cols"] = keys.map((k) => ({ wch: Math.min(40, Math.max(k.length + 2, ...rows.slice(0, 200).map((r) => String(r[k] ?? "").length + 2))) }));
       XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
@@ -34,14 +34,14 @@ export class Exporter {
     return {
       "رقم الحساب": c.account_no, "الاسم": c.name, "رقم الهوية": c.national_id ?? "", "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
       "استثنائي": c.is_special ? "نعم" : "", "الحالة": STATUS[c.status], "حالة الدفع": PAY[c.pay_status] ?? "",
-      "الرصيد": Number(c.balance), "آخر قراءة": c.last_value ?? "", "قراءة هالدورة": c.current_value ?? "",
-      "فاتورة هالدورة": c.current_invoice ?? "", "أيام التأخير": c.late_days ?? "", "الالتزام": COMP[c.compliance] ?? "",
+      "الرصيد": Number(c.balance), "آخر قراءة": c.last_value ?? "", "قراءة الدورة الحالية": c.current_value ?? "",
+      "فاتورة الدورة الحالية": c.current_invoice ?? "", "أيام التأخير": c.late_days ?? "", "الالتزام": COMP[c.compliance] ?? "",
     };
   }
 
   static async customers(app, list) {
     try {
-      await Exporter.writeWorkbook({ "الزبائن": list.map(Exporter.customerRow) }, `زبائن-${Fmt.isoDate()}.xlsx`);
+      await Exporter.writeWorkbook({ "المشتركون": list.map(Exporter.customerRow) }, `المشتركون-${Fmt.isoDate()}.xlsx`);
     } catch (e) { Toast.error(e.message); }
   }
 
@@ -94,7 +94,7 @@ export class Exporter {
       company: app.store.state.company?.name, title: `تقرير ${label}`, logoImg: await PdfTable.logo(app.store.state.company),
       subtitle: `من ${Fmt.date(from)} إلى ${Fmt.date(new Date(to.getTime() - 1))}`,
       info: [["الفواتير", `${d.readings.length} · ${Fmt.money(sum(d.readings, "الفاتورة"))}`], ["المحصّل", `${paid.length} دفعة · ${Fmt.money(sum(paid, "المبلغ"))}`],
-        ["مجموع الديون", Fmt.money(sum(d.debts, "الرصيد"))], ["عدد المديونين", String(d.debts.length)]],
+        ["مجموع الديون", Fmt.money(sum(d.debts, "الرصيد"))], ["عدد المدينين", String(d.debts.length)]],
       columns: [{ label: "الحساب", width: 1.2 }, { label: "الاسم", width: 3.6 }, { label: "الاستهلاك", width: 1.6, align: "left" }, { label: "الفاتورة", width: 1.6, align: "left" }, { label: "المدفوع", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
     });
     const byCust = {};
@@ -112,8 +112,8 @@ export class Exporter {
   static async backup(app) {
     const { api, store } = app;
     const cid = store.profile.company_id;
-    const tables = [["customers", "الزبائن"], ["cycles", "الدورات"], ["readings", "القراءات"], ["reading_edits", "تعديلات القراءات"],
-      ["ledger", "الدفتر"], ["payments", "الدفعات"], ["messages", "الرسائل"], ["disconnections", "الفصل والتوصيل"],
+    const tables = [["customers", "المشتركون"], ["cycles", "الدورات"], ["readings", "القراءات"], ["reading_edits", "تعديلات القراءات"],
+      ["ledger", "الدفتر"], ["payments", "الدفعات"], ["messages", "الرسائل"], ["disconnections", "الفصل وإعادة التوصيل"],
       ["price_history", "سجل الأسعار"], ["company_settings", "الإعدادات"], ["expenses", "المصاريف"], ["main_meter_readings", "العداد الرئيسي"]];
     const ORDER = { company_settings: "company_id", cycles: "number", price_history: "effective_from" };
     const sheets = {};

@@ -60,11 +60,11 @@ export class Fmt {
   static ago(d) {
     if (!d) return "";
     const s = (Date.now() - new Date(d).getTime()) / 1000;
-    if (s < 60) return "هلأ";
-    if (s < 3600) return `قبل ${Math.floor(s / 60)} د`;
-    if (s < 86400) return `قبل ${Math.floor(s / 3600)} س`;
+    if (s < 60) return "الآن";
+    if (s < 3600) return `منذ ${Math.floor(s / 60)} د`;
+    if (s < 86400) return `منذ ${Math.floor(s / 3600)} س`;
     const days = Math.floor(s / 86400);
-    return days === 1 ? "مبارح" : `قبل ${days} يوم`;
+    return days === 1 ? "أمس" : `منذ ${days} يوم`;
   }
 
   static percent(a, b) {

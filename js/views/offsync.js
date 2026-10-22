@@ -11,18 +11,18 @@ export async function openOffSync(app) {
   const undo = await app.offsync.undoInfo();
   let m;
   const body = h("div", { class: "stack" },
-    h("p", { class: "muted", text: "بين أجهزة نفس الشركة بدون نت: الموظف بيبعت قراءاته ودفعاته لجهاز المدير (أو العكس) بالـ QR أو ملف أو رسالة. الدمج ما بيكرر ولا بيحذف إشي، وكل شي بيوصل للسيرفر أول ما يرجع النت على أي جهاز." }),
+    h("p", { class: "muted", text: "تتيح نقل العمليات بين أجهزة الشركة دون اتصال بالإنترنت: يرسل الموظف قراءاته ودفعاته إلى جهاز المدير (أو العكس) عبر رمز QR أو ملف أو رسالة نصية. لا يكرّر الدمج أي عملية ولا يحذف شيئاً، وتصل جميع العمليات إلى الخادم فور عودة الاتصال على أي جهاز." }),
     h("div", { class: "offsync-pair" },
       btn("إرسال", "send", () => { m.close(); openSend(app); }),
       btn("استقبال", "download", () => { m.close(); openReceive(app); }, "btn btn--ghost btn--block")),
     undo && btn(`تراجع عن آخر دمج (${Fmt.dateTime(undo.at)})`, "refresh", async () => {
-      const ok = await Modal.confirm({ title: "تراجع عن آخر دمج", text: `العمليات اللي وصلت من ${undo.from} ولسا ما انرفعت للسيرفر رح تنشال من هالجهاز. العمليات اللي عملتها إنت بتضل.`, confirmText: "تراجع" });
+      const ok = await Modal.confirm({ title: "تراجع عن آخر دمج", text: `ستُزال من هذا الجهاز العمليات الواردة من ${undo.from} التي لم تُرفع إلى الخادم بعد، مع الإبقاء على العمليات التي أجريتها أنت.`, confirmText: "تراجع" });
       if (!ok) return;
       const r = await app.offsync.undo();
       m.close();
-      Toast.ok(`تم التراجع: انشال ${r.removed}${r.synced ? `، و${r.synced} كانوا انرفعوا للسيرفر قبل` : ""}`);
+      Toast.ok(`تم التراجع: أُزيلت ${r.removed} عملية${r.synced ? `، وكانت ${r.synced} منها قد رُفعت إلى الخادم مسبقاً` : ""}`);
     }, "btn btn--ghost btn--block"));
-  m = new Modal({ title: "مزامنة بدون إنترنت", body });
+  m = new Modal({ title: "المزامنة دون اتصال بالإنترنت", body });
   return m.open();
 }
 
@@ -35,11 +35,11 @@ function openSend(app) {
   const fail = (e) => { err.textContent = e.message; };
   const body = h("div", { class: "stack" },
     h("div", { class: "offsync-count" }, h("strong", { text: `${items.length} عملية` }), h("span", { class: "muted", text: OffSync.summary(items) })),
-    !items.length && h("p", { class: "muted small", text: "ما في عمليات معلّقة على هالجهاز. لما تسجّل قراءات أو دفعات بدون نت، بتقدر تبعتها من هون." }),
+    !items.length && h("p", { class: "muted small", text: "لا توجد عمليات معلّقة على هذا الجهاز. عند تسجيل قراءات أو دفعات دون اتصال بالإنترنت، يمكنك إرسالها من هنا." }),
     err,
     items.length > 0 && [
       btn("عرض رمز QR", "zap", (e) => busy(e.currentTarget, async () => { try { const d = await make(); m.close(); showQR(d); } catch (x) { fail(x); } })),
-      btn("ملف مزامنة (واتساب، بلوتوث...)", "share", (e) => busy(e.currentTarget, async () => { try { await shareFile(await make()); } catch (x) { fail(x); } }), "btn btn--ghost btn--block"),
+      btn("ملف مزامنة (واتساب، بلوتوث…)", "share", (e) => busy(e.currentTarget, async () => { try { await shareFile(await make()); } catch (x) { fail(x); } }), "btn btn--ghost btn--block"),
       btn("رسالة نصية SMS", "message", (e) => busy(e.currentTarget, async () => { try { const d = await make(); m.close(); showSms(d); } catch (x) { fail(x); } }), "btn btn--ghost btn--block"),
     ]);
   m = new Modal({ title: "إرسال العمليات", body });
@@ -58,14 +58,14 @@ async function showQR(data) {
     q.make();
     // SVG من مكتبة qrcode نفسها (مش من بيانات المستخدم)
     box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
-    count.textContent = parts.length > 1 ? `جزء ${i + 1} من ${parts.length}` : "";
+    count.textContent = parts.length > 1 ? `الجزء ${i + 1} من ${parts.length}` : "";
     i = (i + 1) % parts.length;
   };
   draw();
   const timer = parts.length > 1 ? setInterval(draw, 700) : null;
-  const m = new Modal({ title: "صوّر الرمز من الجهاز الثاني", onClose: () => clearInterval(timer),
+  const m = new Modal({ title: "امسح الرمز من الجهاز الآخر", onClose: () => clearInterval(timer),
     body: h("div", { class: "stack" }, box, count,
-      parts.length > 1 && h("p", { class: "muted small center", text: `الرمز بيتغيّر لحاله (${parts.length} أجزاء). خلّي الكاميرا عليه لحد ما يكمل.` })) });
+      parts.length > 1 && h("p", { class: "muted small center", text: `يتغيّر الرمز تلقائياً (${parts.length} أجزاء). أبقِ الكاميرا موجّهة إليه حتى اكتمال المسح.` })) });
   return m.open();
 }
 
@@ -85,16 +85,16 @@ async function shareFile(data) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-  Toast.ok("انحفظ ملف المزامنة، ابعته للجهاز الثاني");
+  Toast.ok("تم حفظ ملف المزامنة. يُرجى إرساله إلى الجهاز الآخر");
 }
 
 function showSms(data) {
   const parts = OffSync.chunks(data, 1300);
   const copy = async (t) => {
-    try { await navigator.clipboard.writeText(t); Toast.ok("انسخت"); } catch { Toast.error("تعذّر النسخ"); }
+    try { await navigator.clipboard.writeText(t); Toast.ok("تم النسخ"); } catch { Toast.error("تعذّر النسخ"); }
   };
-  const m = new Modal({ title: "إرسال برسالة", body: h("div", { class: "stack" },
-    h("p", { class: "muted", text: `${parts.length > 1 ? `العمليات انقسمت على ${parts.length} رسائل، ابعتهم كلهم لنفس الرقم.` : "ابعت الرسالة للجهاز الثاني."} اللي بيستقبل بينسخها وبيلصقها بـ «استقبال».` }),
+  const m = new Modal({ title: "الإرسال برسالة نصية", body: h("div", { class: "stack" },
+    h("p", { class: "muted", text: `${parts.length > 1 ? `قُسّمت العمليات على ${parts.length} رسائل، يُرجى إرسالها جميعاً إلى الرقم نفسه.` : "أرسل الرسالة إلى الجهاز الآخر."} ينسخها المستلم ويلصقها في «استقبال».` }),
     parts.map((p, i) => h("div", { class: "card offsync-sms" },
       h("strong", { text: `رسالة ${i + 1} من ${parts.length}` }), h("span", { class: "muted small", text: ` (${p.length} حرف)` }),
       h("div", { class: "offsync-pair" },
@@ -116,28 +116,28 @@ function openReceive(app) {
   const stopCam = () => { stream?.getTracks().forEach((t) => t.stop()); stream = null; };
   const showProgress = () => {
     const p = sync.progress;
-    status.textContent = p && p.of > 1 ? `وصل ${p.got} من ${p.of} أجزاء${p.got < p.of ? "، كمّل الباقي" : ""}` : "";
+    status.textContent = p && p.of > 1 ? `تم استلام ${p.got} من ${p.of} أجزاء${p.got < p.of ? "، يُرجى استكمال الباقي" : ""}` : "";
   };
   const got = async (text) => {
     err.textContent = "";
     const n = sync.feed(text);
-    if (!n && !sync.complete) { err.textContent = "ما لقيت رمز مزامنة"; return; }
+    if (!n && !sync.complete) { err.textContent = "لم يُعثر على رمز مزامنة"; return; }
     showProgress();
     if (sync.complete) { stopCam(); m.close(); await preview(app); }
   };
   const file = h("input", { type: "file", attrs: { accept: ".txt,text/plain", hidden: true }, on: { change: async () => { const f = file.files[0]; if (f) await got(await f.text()); } } });
   const startCam = async () => {
     err.textContent = "";
-    if (!navigator.mediaDevices?.getUserMedia) { err.textContent = "الكاميرا مش مدعومة هون، استخدم الملف أو الرسالة"; return; }
+    if (!navigator.mediaDevices?.getUserMedia) { err.textContent = "الكاميرا غير مدعومة هنا. يُرجى استخدام الملف أو الرسالة النصية"; return; }
     try {
       await loadScript("vendor/jsQR.min.js", "jsQR");
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
     } catch (e) {
-      err.textContent = /Permission|NotAllowed/i.test(String(e?.name ?? e)) ? "اسمح للتطبيق يستخدم الكاميرا من إعدادات الجهاز" : "تعذّر تشغيل الكاميرا";
+      err.textContent = /Permission|NotAllowed/i.test(String(e?.name ?? e)) ? "يُرجى السماح للتطبيق باستخدام الكاميرا من إعدادات الجهاز" : "تعذّر تشغيل الكاميرا";
       return;
     }
     const video = h("video", { muted: true, playsInline: true, attrs: { playsinline: true, muted: true } });
-    const hint = h("p", { class: "muted small center", text: "وجّه الكاميرا على الرمز" });
+    const hint = h("p", { class: "muted small center", text: "وجّه الكاميرا نحو الرمز" });
     mount(cam, video, hint);
     video.srcObject = stream;
     video.play().catch(() => {});
@@ -154,7 +154,7 @@ function openReceive(app) {
         if (q?.data && sync.feed(q.data)) {
           showProgress();
           if (sync.complete) { stopCam(); m.close(); await preview(app); return; }
-          hint.textContent = "خلّي الكاميرا على الرمز لحد ما يكمل";
+          hint.textContent = "أبقِ الكاميرا موجّهة نحو الرمز حتى اكتمال المسح";
         }
       }
       requestAnimationFrame(tick);
@@ -163,7 +163,7 @@ function openReceive(app) {
   };
   const body = h("div", { class: "stack" },
     status, err,
-    btn("تصوير QR", "zap", startCam), cam,
+    btn("مسح رمز QR", "zap", startCam), cam,
     btn("فتح ملف مزامنة", "file", () => file.click(), "btn btn--ghost btn--block"), file,
     h("label", { class: "field" }, h("span", { class: "field__label", text: "أو الصق نص الرسالة" }), paste),
     h("button", { class: "btn btn--ghost btn--block", type: "button", text: "قراءة الرسالة", on: { click: () => got(paste.value) } }));
@@ -186,19 +186,19 @@ async function preview(app) {
   const body = h("div", { class: "stack" },
     h("div", { class: "kv-list" },
       h("div", {}, h("span", { class: "muted", text: "من: " }), h("strong", { text: payload.by ?? "" })),
-      h("div", {}, h("span", { class: "muted", text: "وقت التجهيز: " }), h("span", { text: Fmt.dateTime(payload.at) })),
+      h("div", {}, h("span", { class: "muted", text: "وقت الإعداد: " }), h("span", { text: Fmt.dateTime(payload.at) })),
       h("div", {}, h("span", { class: "muted", text: "المحتوى: " }), h("span", { text: OffSync.summary(payload.items ?? []) }))),
-    h("div", { class: "offsync-stats" }, stat(plan.add.length, "جديدة"), stat(plan.same, "موجودة من قبل"), stat(plan.skipped.length, "ما انضافت")),
+    h("div", { class: "offsync-stats" }, stat(plan.add.length, "جديدة"), stat(plan.same, "موجودة مسبقاً"), stat(plan.skipped.length, "لم تُضَف")),
     plan.warn.map((w) => h("p", { class: "offsync-warn", text: w })),
-    plan.skipped.length > 0 && h("details", {}, h("summary", { text: "ليش ما انضافت؟" }), h("ul", {}, plan.skipped.map((s) => h("li", { class: "small", text: s })))),
+    plan.skipped.length > 0 && h("details", {}, h("summary", { text: "أسباب عدم الإضافة" }), h("ul", {}, plan.skipped.map((s) => h("li", { class: "small", text: s })))),
     plan.add.length
       ? h("button", { class: "btn btn--primary btn--block", type: "button", on: { click: (e) => busy(e.currentTarget, async () => {
-          await app.offsync.merge(plan, payload.by ?? "جهاز ثاني");
+          await app.offsync.merge(plan, payload.by ?? "جهاز آخر");
           app.offsync.resetIncoming();
           m.close();
-          Toast.ok(`تم الدمج: ${plan.add.length} عملية${navigator.onLine ? "، وعم تنرفع للسيرفر" : "، ورح تنرفع للسيرفر أول ما يرجع النت"}`);
+          Toast.ok(`تم الدمج: ${plan.add.length} عملية${navigator.onLine ? "، وجارٍ رفعها إلى الخادم" : "، وسيتم رفعها إلى الخادم فور عودة الاتصال"}`);
         }) } }, icon("check", 20), h("span", { text: "دمج" }))
-      : h("p", { class: "offsync-ok", text: "✅ كل هالعمليات موجودة على هالجهاز من قبل" }));
+      : h("p", { class: "offsync-ok" }, icon("checkCircle", 18), h("span", { text: "جميع هذه العمليات موجودة على هذا الجهاز مسبقاً" })));
   m = new Modal({ title: "دمج العمليات", body });
   return m.open();
 }

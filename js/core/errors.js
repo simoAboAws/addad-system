@@ -3,7 +3,7 @@
 const QUEUE_KEY = "addad.errq";
 const MAX_QUEUE = 30;
 // أخطاء مالها علاقة بالتطبيق (إضافات المتصفح، انقطاع النت...) ما بنسجّلها
-const NOISE = /ResizeObserver loop|^Script error\.?$|Failed to fetch|NetworkError|Load failed|ما في اتصال|chrome-extension:|moz-extension:|safari-extension:/i;
+const NOISE = /ResizeObserver loop|^Script error\.?$|Failed to fetch|NetworkError|Load failed|لا يوجد اتصال|ما في اتصال|chrome-extension:|moz-extension:|safari-extension:/i;
 
 class ErrorReporter {
   #api = null;

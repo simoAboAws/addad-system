@@ -59,7 +59,7 @@ export class OffSync {
 
   #unpack([id, f, customerId, createdAt, rest]) {
     const fn = f === "r" ? "submit_reading" : f === "p" ? "record_payment" : String(f);
-    const name = this.#app.store.customer(customerId)?.name ?? "زبون";
+    const name = this.#app.store.customer(customerId)?.name ?? "مشترك";
     const label = fn === "submit_reading" ? `قراءة ${name}` : `دفعة ${Number(rest?.p_amount ?? 0)} ₪ من ${name}`;
     return { id, fn, kind: fn === "submit_reading" ? "reading" : "payment", customer_id: customerId, created_at: createdAt, label,
       args: { ...rest, p_client_uuid: id, p_customer: customerId } };
@@ -68,11 +68,11 @@ export class OffSync {
   static summary(items) {
     const r = items.filter((i) => i.fn === "submit_reading").length;
     const p = items.filter((i) => i.fn === "record_payment").length;
-    return [r && `قراءات ${r}`, p && `دفعات ${p}`].filter(Boolean).join("، ") || "ما في عمليات";
+    return [r && `قراءات ${r}`, p && `دفعات ${p}`].filter(Boolean).join("، ") || "لا توجد عمليات";
   }
 
   async encode(items) {
-    if (!items.length) throw new Error("ما في عمليات معلّقة على هالجهاز. كل شي متزامن أو ما في شي جديد");
+    if (!items.length) throw new Error("لا توجد عمليات معلّقة على هذا الجهاز، فجميع العمليات مُزامَنة أو لا يوجد جديد");
     const s = this.#app.store;
     const payload = { v: 2, cid: this.#companyId, by: s.profile.full_name || s.profile.username, at: new Date().toISOString(), i: items.map(OffSync.#pack) };
     const raw = enc.encode(JSON.stringify(payload));
@@ -121,10 +121,10 @@ export class OffSync {
     const sig = all.slice(0, 8);
     const body = all.slice(8);
     const want = await this.#sign(body);
-    if (want.some((b, i) => b !== sig[i])) throw new Error("الرمز غير صالح: مش من شركتك أو ناقص");
-    if (flag === "Z" && !window.DecompressionStream) throw new Error("هالجهاز ما بيقدر يقرأ الرمز (بحاجة تحديث النظام)");
+    if (want.some((b, i) => b !== sig[i])) throw new Error("الرمز غير صالح: إما أنه لا يخص شركتك أو أنه غير مكتمل");
+    if (flag === "Z" && !window.DecompressionStream) throw new Error("لا يستطيع هذا الجهاز قراءة الرمز (يلزم تحديث نظام التشغيل)");
     const p = JSON.parse(dec.decode(flag === "Z" ? await zip(body, true) : body));
-    if (p.cid !== this.#companyId) throw new Error("الرمز تابع لشركة ثانية");
+    if (p.cid !== this.#companyId) throw new Error("هذا الرمز يخص شركة أخرى");
     if (p.v === 2) p.items = (p.i ?? []).map((x) => this.#unpack(x));
     return p;
   }
@@ -138,14 +138,14 @@ export class OffSync {
       if (!ALLOWED.has(it.fn) || !UUID_RE.test(String(it.id)) || it.args?.p_client_uuid !== it.id) { res.skipped.push("عملية غير معروفة"); continue; }
       if (mine.has(it.id)) { res.same++; continue; }
       const c = store.customer(it.customer_id);
-      if (!c) { res.skipped.push(`${it.label}: الزبون مش موجود على هالجهاز (زامن مع النت أول)`); continue; }
+      if (!c) { res.skipped.push(`${it.label}: المشترك غير موجود على هذا الجهاز (يُرجى المزامنة عبر الإنترنت أولاً)`); continue; }
       if (it.fn === "submit_reading") {
-        if (it.args.p_cycle !== store.state.cycle?.id) { res.skipped.push(`${it.label}: من دورة ثانية`); continue; }
+        if (it.args.p_cycle !== store.state.cycle?.id) { res.skipped.push(`${it.label}: تابعة لدورة أخرى`); continue; }
         const dupe = outbox.items.find((o) => o.fn === "submit_reading" && o.customer_id === it.customer_id && o.args?.p_cycle === it.args.p_cycle);
         if (dupe || c.read_this_cycle) {
           const here = dupe ? Number(dupe.args.p_value) : Number(c.current_value);
           if (here !== Number(it.args.p_value)) {
-            res.warn.push(`${c.name}: انقرا على الجهازين بقراءتين مختلفتين (هون ${here}، وهناك ${it.args.p_value}). أول وحدة بتوصل للسيرفر بتنعتمد، والثانية بتروح للمدير يراجعها.`);
+            res.warn.push(`${c.name}: سُجّلت قراءتان مختلفتان على الجهازين (هنا ${here}، وهناك ${it.args.p_value}). تُعتمد القراءة التي تصل إلى الخادم أولاً، وتُحال الأخرى إلى المدير لمراجعتها.`);
           }
         }
       }

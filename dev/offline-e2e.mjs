@@ -130,7 +130,7 @@ await M.p.waitForSelector(".detail");
 await M.p.click(".detail >> text=كشف الحساب").catch(() => {});
 await M.p.waitForTimeout(500);
 const detailTxt = await M.p.textContent(".detail");
-check(detailTxt.includes("بدون نت: من آخر مزامنة") && !detailTxt.includes("لسا ما انحفظت"), "كشف حساب الزبون بيفتح بدون نت");
+check(detailTxt.includes("غير متصل: البيانات من آخر مزامنة") && !detailTxt.includes("لم تُحفظ تفاصيل"), "كشف حساب الزبون بيفتح بدون نت");
 await M.p.screenshot({ path: `${OUT}offline-4-detail-offline.png` });
 
 await M.p.evaluate(() => { location.hash = "#/outbox"; });
@@ -157,7 +157,7 @@ await M.p.click('.modal.is-open button:has-text("استقبال")');
 await M.p.fill(".modal.is-open textarea", smsText);
 await M.p.click(".modal.is-open >> text=قراءة الرسالة");
 await M.p.waitForSelector(".offsync-stats");
-check((await M.p.$$eval(".offsync-stat strong", (s) => s.map((x) => x.textContent)))[1] === "2", "نفس الرمز مرتين: «موجودة من قبل» وما بتتكرر");
+check((await M.p.$$eval(".offsync-stat strong", (s) => s.map((x) => x.textContent)))[1] === "2", "نفس الرمز مرتين: «موجودة مسبقاً» وما بتتكرر");
 await M.p.click(".modal.is-open .icon-btn[aria-label='إغلاق']");
 
 // تراجع ثم دمج من جديد

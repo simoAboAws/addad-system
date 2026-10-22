@@ -19,7 +19,6 @@ const CORS = {
 };
 const FRESH_MINUTES = 15; // إشعار أقدم من هيك ما بينبعت على الجوال
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ICON = { reading_edit: "✏️", payment: "💰", readings_complete: "✅", overdue: "⏰", sms_failed: "⚠️", conflict: "⚡", abnormal: "📈" } as Record<string, string>;
 
 class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -115,7 +114,7 @@ class PushService {
   /** مفاتيح VAPID + رابط الدالة: بيتولّدوا ويتخزنوا أول مرة، وبعدها ثابتين */
   async #settings() {
     const { data, error } = await this.#db.from("push_settings").select("*").eq("id", 1).maybeSingle();
-    if (error) throw new HttpError(500, "جدول push_settings مش موجود، شغّل schema.sql");
+    if (error) throw new HttpError(500, "جدول push_settings غير موجود. يُرجى تشغيل schema.sql");
     const fnUrl = `${this.#url.replace(/\/$/, "")}/functions/v1/push-notify`;
     if (data?.vapid_public_key && data?.vapid_private_key) {
       if (data.function_url !== fnUrl) {
@@ -158,22 +157,22 @@ class PushService {
     if (!n) return { status: "skipped" };
     const subs = await this.#adminSubs(n.company_id);
     return { status: "ok", ...(await this.#sendAll(subs, {
-      title: `${ICON[n.kind] ?? "🔔"} ${n.title}`, body: n.body ?? "", tag: `addad-${n.kind}-${n.id}`, url: PushService.#target(n),
+      title: n.title, body: n.body ?? "", tag: `addad-${n.kind}-${n.id}`, url: PushService.#target(n),
     })) };
   }
 
   /** إشعار تجربة لأجهزة المستخدم نفسه */
   async test(authHeader: string | null) {
     const token = (authHeader ?? "").replace(/^Bearer\s+/i, "");
-    if (!token) throw new HttpError(401, "سجّل الدخول أولاً");
+    if (!token) throw new HttpError(401, "يُرجى تسجيل الدخول أولاً");
     const { data, error } = await this.#db.auth.getUser(token);
-    if (error || !data?.user) throw new HttpError(401, "الجلسة منتهية، سجّل الدخول من جديد");
+    if (error || !data?.user) throw new HttpError(401, "انتهت الجلسة. يُرجى تسجيل الدخول مجدداً");
     const { data: p } = await this.#db.from("profiles").select("id, role, active").eq("id", data.user.id).maybeSingle();
-    if (!p?.active || p.role !== "company_admin") throw new HttpError(403, "إشعارات الجوال للمدير فقط");
+    if (!p?.active || p.role !== "company_admin") throw new HttpError(403, "إشعارات الجوال متاحة للمدير فقط");
     const { data: subs } = await this.#db.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", p.id);
-    if (!subs?.length) throw new HttpError(400, "ما في جهاز مفعّل عليه الإشعارات");
+    if (!subs?.length) throw new HttpError(400, "لا يوجد جهاز مفعّلة عليه الإشعارات");
     return { status: "ok", ...(await this.#sendAll(subs as Sub[], {
-      title: "🔔 تجربة إشعار", body: "إشعارات عدّاد شغّالة على هالجهاز ✅", tag: "addad-test", url: "#/notifications",
+      title: "إشعار تجريبي", body: "إشعارات عدّاد تعمل على هذا الجهاز بنجاح", tag: "addad-test", url: "#/notifications",
     })) };
   }
 

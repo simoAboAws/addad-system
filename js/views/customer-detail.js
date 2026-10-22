@@ -1,7 +1,7 @@
 // تفاصيل الزبون: الرصيد، الالتزام، العمليات، الحركات (الدفتر)، القراءات وتعديلاتها
-import { h, icon, mount } from "../core/dom.js";
+import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, Modal, statusBadge, balanceText, COMPLIANCE, METHODS, emptyState, spinner, badge } from "../ui/components.js";
+import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge } from "../ui/components.js";
 import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
 
@@ -52,7 +52,7 @@ export class CustomerDetail {
     } catch (e) {
       // بدون نت: التفاصيل المحفوظة على الجهاز من آخر مزامنة
       const saved = e.network ? await this.#app.custHistory.get(this.#id) : null;
-      this.#data = saved ? { ...saved, offline: true } : { error: e.network ? "تفاصيل هالزبون لسا ما انحفظت على الجهاز. افتحه مرة مع نت" : e.message };
+      this.#data = saved ? { ...saved, offline: true } : { error: e.network ? "لم تُحفظ تفاصيل هذا المشترك على الجهاز بعد. يُرجى فتحها مرة واحدة أثناء الاتصال بالإنترنت" : e.message };
     }
     this.#loading = false;
     this.update();
@@ -60,37 +60,36 @@ export class CustomerDetail {
 
   update() {
     const c = this.#c;
-    if (!c) { mount(this.#el, emptyState("الزبون غير موجود", "users")); return; }
+    if (!c) { mount(this.#el, emptyState("المشترك غير موجود", "users")); return; }
     const { store } = this.#app;
-    const comp = COMPLIANCE[c.compliance];
     const canPay = store.can("payments") && store.writable;
     const head = h("div", { class: "detail__head" },
       h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
       h("div", { class: "detail__title" },
-        h("h2", {}, c.name, c.is_special ? " ⭐" : ""),
-        h("p", { class: "muted" }, `حساب رقم ${c.account_no}`, c.national_id ? ` · هوية ${c.national_id}` : "", c.meter_no ? ` · عداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
+        h("h2", {}, c.name, c.is_special && starMark()),
+        h("p", { class: "muted" }, `رقم الحساب ${c.account_no}`, c.national_id ? ` · رقم الهوية ${c.national_id}` : "", c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
       statusBadge(c));
 
     const balance = h("div", { class: "balance-card" },
       h("div", {}, h("span", { class: "muted", text: "الرصيد الحالي" }), h("div", { class: "balance-card__value" }, balanceText(c.balance))),
       h("div", { class: "balance-card__meta" },
-        comp && h("span", { text: `${comp.dot} ${comp.label}` }),
-        c.late_days > 0 && h("span", { class: "text-danger", text: `متأخر ${c.late_days} يوم` }),
-        c._pending && h("span", { class: "text-warn", text: "في عمليات بانتظار المزامنة" })));
+        complianceMark(c.compliance),
+        c.late_days > 0 && h("span", { class: "text-danger", text: `متأخر منذ ${c.late_days} يوم` }),
+        c._pending && h("span", { class: "text-warn", text: "توجد عمليات بانتظار المزامنة" })));
 
     const actions = h("div", { class: "detail__actions" },
       canPay && h("button", { class: "btn btn--primary", on: { click: () => openPaymentModal(this.#app, c) } }, icon("wallet", 18), h("span", { text: "تسجيل دفعة" })),
-      store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: c.read_this_cycle ? "القراءة" : "إدخال قراءة" })),
-      h("button", { class: "btn btn--ghost", on: { click: () => this.#statement() } }, icon("share", 18), h("span", { text: "كشف PDF" })),
+      store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: c.read_this_cycle ? "عرض القراءة" : "إدخال قراءة" })),
+      h("button", { class: "btn btn--ghost", on: { click: () => this.#statement() } }, icon("share", 18), h("span", { text: "كشف حساب PDF" })),
       c.phone && h("a", { class: "btn btn--ghost", href: `tel:${c.phone}` }, icon("phone", 18), h("span", { text: "اتصال" })),
-      store.isAdmin && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير" })),
+      store.isAdmin && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير بالسداد" })),
       store.can("customers") && store.writable && h("button", { class: "btn btn--ghost", on: { click: () => openCustomerForm(this.#app, c) } }, icon("edit", 18), h("span", { text: "تعديل" })),
       store.isAdmin && store.writable && c.status !== "archived" && h("button", { class: `btn ${c.status === "disconnected" ? "btn--ok" : "btn--danger-ghost"}`, on: { click: () => toggleConnection(this.#app, c).then(() => this.#load()) } },
         icon("power", 18), h("span", { text: c.status === "disconnected" ? "إعادة توصيل" : "فصل" })),
       store.isAdmin && store.writable && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })));
 
     const tabs = h("div", { class: "tabs", attrs: { role: "tablist" } },
-      [["ledger", "الحركات"], ["readings", "القراءات"], ["info", "معلومات"]].map(([id, label]) =>
+      [["ledger", "الحركات"], ["readings", "القراءات"], ["info", "البيانات"]].map(([id, label]) =>
         h("button", { class: `tabs__btn ${this.#tab === id ? "is-active" : ""}`, text: label, attrs: { role: "tab" }, on: { click: () => { this.#tab = id; this.update(); } } })));
 
     mount(this.#el, head, balance, actions, tabs, h("div", { class: "detail__body" }, this.#body(c)));
@@ -100,13 +99,13 @@ export class CustomerDetail {
     if (this.#tab === "info") return this.#info(c);
     if (!this.#data) return h("div", { class: "center-pad" }, spinner());
     if (this.#data.error) return h("p", { class: "muted center-pad", text: this.#data.error });
-    const note = this.#data.offline && h("p", { class: "offline-note", text: "بدون نت: من آخر مزامنة على هالجهاز" });
+    const note = this.#data.offline && h("p", { class: "offline-note", text: "غير متصل: البيانات من آخر مزامنة على هذا الجهاز" });
     return [note, this.#tab === "ledger" ? this.#ledger() : this.#readings(c)];
   }
 
   #ledger() {
     const rows = this.#data.ledger;
-    if (!rows.length) return emptyState("ما في حركات", "receipt");
+    if (!rows.length) return emptyState("لا توجد حركات", "receipt");
     let run = 0;
     const withBal = rows.map((r) => { run += Number(r.amount); return { ...r, run }; }).reverse();
     const pay = Object.fromEntries(this.#data.payments.map((p) => [p.id, p]));
@@ -127,7 +126,7 @@ export class CustomerDetail {
 
   #readings(c) {
     const { readings, edits } = this.#data;
-    if (!readings.length) return emptyState("لسا ما في قراءات", "gauge");
+    if (!readings.length) return emptyState("لا توجد قراءات بعد", "gauge");
     const { store } = this.#app;
     const latestId = readings[0]?.id;
     return h("ul", { class: "readings" }, readings.map((r) => {
@@ -135,14 +134,14 @@ export class CustomerDetail {
       const canEdit = r.id === latestId && store.can("readings") && store.writable && (store.isAdmin || !c.current_locked || r.cycle_id !== c.current_cycle_id);
       return h("li", { class: "readings__row" },
         h("div", { class: "readings__main" },
-          h("strong", { text: `دورة ${r.cycles?.number ?? "?"}` }),
+          h("strong", { text: `الدورة ${r.cycles?.number ?? "?"}` }),
           h("span", { class: "muted", text: Fmt.dayDate(r.created_at) })),
         h("div", { class: "readings__vals" },
           h("span", { text: `${Fmt.num(r.previous_value)} ← ${Fmt.num(r.value)}` }),
           h("span", { class: "muted", text: `استهلاك ${Fmt.num(r.consumption)} × ${Fmt.num(r.price)}` })),
         h("div", { class: "readings__bill" },
           h("strong", { text: Fmt.money(r.final_amount) }),
-          r.min_applied && badge("حد أدنى", "info"), r.abnormal && badge("غريب", "warn"), r.meter_change && badge("تبديل عداد", "muted"), r.edited && badge("معدّلة", "warn")),
+          r.min_applied && badge("حد أدنى", "info"), r.abnormal && badge("استهلاك غير معتاد", "warn"), r.meter_change && badge("استبدال عداد", "muted"), r.edited && badge("معدّلة", "warn")),
         canEdit && h("button", { class: "icon-btn", attrs: { "aria-label": "تعديل القراءة", title: "تعديل" }, on: { click: () => openEditReading(this.#app, c, r) } }, icon("edit", 18)),
         rEdits.length > 0 && h("ul", { class: "readings__edits" }, rEdits.map((e) => h("li", { class: "muted",
           text: `${Fmt.dateTime(e.created_at)}: ${Fmt.num(e.old_value)} ← ${Fmt.num(e.new_value)} (${Fmt.money(e.old_final)} ← ${Fmt.money(e.new_final)}). السبب: ${e.reason}` }))));
@@ -155,16 +154,16 @@ export class CustomerDetail {
     return h("div", { class: "stack" },
       row("رقم الهوية", c.national_id), row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
       row("ترتيب الجولة", c.route_order), row("القراءة الأولى", Fmt.num(c.initial_reading)),
-      row("معدّل الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
+      row("متوسط الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
       row("تاريخ الإضافة", Fmt.date(c.created_at)), row("ملاحظات", c.notes),
-      disc.length > 0 && h("div", {}, h("h4", { text: "سجل الفصل والتوصيل" }),
-        h("ul", { class: "simple-list" }, disc.map((d) => h("li", { text: `${Fmt.dateTime(d.created_at)} · ${d.action === "disconnect" ? "فصل" : "توصيل"}${d.note ? " · " + d.note : ""}` })))));
+      disc.length > 0 && h("div", {}, h("h4", { text: "سجل الفصل وإعادة التوصيل" }),
+        h("ul", { class: "simple-list" }, disc.map((d) => h("li", { text: `${Fmt.dateTime(d.created_at)} · ${d.action === "disconnect" ? "فصل" : "إعادة توصيل"}${d.note ? " · " + d.note : ""}` })))));
   }
 
   async #statement() {
     const c = this.#c;
     if (!this.#data?.ledger) {
-      Toast.error(this.#data?.error ?? "استنى تحميل الحركات");
+      Toast.error(this.#data?.error ?? "يُرجى الانتظار حتى اكتمال تحميل الحركات");
       return;
     }
     try {
@@ -177,19 +176,19 @@ export class CustomerDetail {
   }
 
   async #reversePayment(p) {
-    const reason = await Modal.prompt({ title: `إلغاء دفعة ${Fmt.money(p.amount)}`, label: "سبب الإلغاء (إجباري)", confirmText: "إلغاء الدفعة" });
+    const reason = await Modal.prompt({ title: `إلغاء دفعة ${Fmt.money(p.amount)}`, label: "سبب الإلغاء (مطلوب)", confirmText: "إلغاء الدفعة" });
     if (!reason) return;
     try {
       await this.#app.api.rpc("reverse_payment", { p_payment: p.id, p_reason: reason });
       await this.#app.store.refreshCustomer(this.#id);
       await this.#load();
-      Toast.ok("انلغت الدفعة بقيد عكسي");
+      Toast.ok("تم إلغاء الدفعة بقيد عكسي");
     } catch (e) { Toast.error(e.message); }
   }
 
   async #archive(c) {
     const archiving = c.status !== "archived";
-    if (archiving && !(await Modal.confirm({ title: "أرشفة الزبون", text: "الزبون المؤرشف بيختفي من الجولة والقوائم، وحسابه بيضل محفوظ. ما بينحسب من حد الباقة.", confirmText: "أرشفة" }))) return;
+    if (archiving && !(await Modal.confirm({ title: "أرشفة المشترك", text: "لن يظهر المشترك المؤرشف في الجولة والقوائم، مع الاحتفاظ بحسابه كاملاً، ولا يُحتسب ضمن حد الباقة.", confirmText: "أرشفة" }))) return;
     try {
       await this.#app.api.rpc("set_customer_status", { p_customer: c.id, p_action: archiving ? "archive" : "unarchive" });
       await this.#app.store.refreshCustomer(c.id);

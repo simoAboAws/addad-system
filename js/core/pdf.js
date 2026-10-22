@@ -190,8 +190,8 @@ export class StatementPdf {
     const t = new PdfTable({
       company: this.#company?.name, title: "كشف حساب", logoImg: await PdfTable.logo(this.#company),
       info: [["الاسم", customer.name], ["رقم الحساب", `${customer.account_no}`], ["رقم الهوية", customer.national_id || "—"], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
-        ["الرصيد الحالي", bal > 0 ? `${Fmt.money(bal)} مطلوب` : bal < 0 ? `${Fmt.money(-bal)} له` : "0 ₪"], ["آخر قراءة", Fmt.num(customer.last_value)]],
-      columns: [{ label: "التاريخ", width: 2 }, { label: "البيان", width: 4.4 }, { label: "عليه", width: 1.6, align: "left" }, { label: "له", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
+        ["الرصيد الحالي", bal > 0 ? `${Fmt.money(bal)} مستحق` : bal < 0 ? `${Fmt.money(-bal)} رصيد دائن` : "0 ₪"], ["آخر قراءة", Fmt.num(customer.last_value)]],
+      columns: [{ label: "التاريخ", width: 2 }, { label: "البيان", width: 4.4 }, { label: "مدين", width: 1.6, align: "left" }, { label: "دائن", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
     });
     let run = 0;
     for (const r of ledger) {
@@ -204,7 +204,7 @@ export class StatementPdf {
         { text: Fmt.money(run), weight: 700 }]);
     }
     t.row(["", "الرصيد النهائي", "", "", { text: Fmt.money(run), weight: 700 }], { bold: true, fill: "#FFF4DC" });
-    if (this.#settings?.transfer_number) t.note(`للتحويل: ${this.#settings.transfer_number} ${this.#settings.transfer_label ?? ""}`);
+    if (this.#settings?.transfer_number) t.note(`للدفع بالتحويل: ${this.#settings.transfer_number} ${this.#settings.transfer_label ?? ""}`);
     return t.toFile(`كشف-${customer.account_no}-${Fmt.isoDate()}.pdf`);
   }
 

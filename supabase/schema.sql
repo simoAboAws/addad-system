@@ -347,7 +347,7 @@ begin
     perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden');
   end if;
   if not company_writable(cid) then
-    perform fail('انتهى اشتراك الشركة: النظام للقراءة فقط. تواصل مع مطوّر المنصة', 'expired');
+    perform fail('انتهى اشتراك الشركة، والنظام متاح للاطلاع فقط. يُرجى التواصل مع مطوّر المنصة', 'expired');
   end if;
   return cid;
 end $$;
@@ -488,7 +488,7 @@ end $$;
 create or replace function public.ledger_immutable() returns trigger
 language plpgsql as $$
 begin
-  raise exception using message = 'قيود الدفتر ثابتة: التصحيح بقيد عكسي فقط', errcode = 'P0001', hint = 'ledger_immutable';
+  raise exception using message = 'قيود الدفتر ثابتة، ويتم التصحيح بقيد عكسي فقط', errcode = 'P0001', hint = 'ledger_immutable';
 end $$;
 drop trigger if exists trg_ledger_immutable on public.ledger;
 create trigger trg_ledger_immutable before update or delete on public.ledger
@@ -503,7 +503,7 @@ begin
   select max_customers into lim from companies where id = new.company_id;
   select count(*) into cnt from customers where company_id = new.company_id and status <> 'archived';
   if cnt >= lim then
-    perform fail(format('وصلت للحد الأقصى من المشتركين بباقتك (%s). تواصل مع مطوّر المنصة للترقية', lim), 'customer_limit');
+    perform fail(format('تم بلوغ الحد الأقصى للمشتركين في باقتك (%s). يُرجى التواصل مع مطوّر المنصة لترقية الباقة', lim), 'customer_limit');
   end if;
   return new;
 end $$;
@@ -520,7 +520,7 @@ begin
   select max_staff into lim from companies where id = new.company_id;
   select count(*) into cnt from profiles where company_id = new.company_id and role = 'staff' and active and id <> new.id;
   if cnt >= lim then
-    perform fail(format('وصلت للحد الأقصى من الموظفين بباقتك (%s)', lim), 'staff_limit');
+    perform fail(format('تم بلوغ الحد الأقصى للموظفين في باقتك (%s)', lim), 'staff_limit');
   end if;
   return new;
 end $$;
@@ -651,7 +651,7 @@ declare
 begin
   cid := require_perm('readings');
   select * into cust from customers where id = p_customer and company_id = cid;
-  if cust.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  if cust.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
   select * into cy from cycles where id = p_cycle and company_id = cid;
   if cy.id is null then perform fail('الدورة غير موجودة', 'not_found'); end if;
   if cy.status = 'closed' or cy.number <> (select max(number) from cycles where company_id = cid) then
@@ -672,18 +672,18 @@ begin
       return jsonb_build_object('status', 'duplicate', 'reading', to_jsonb(existing));
     end if;
     select full_name into who from profiles where id = auth.uid();
-    perform notify(cid, 'conflict', 'تعارض بقراءة: ' || cust.name,
-      format('مسجّل %s، و%s أرسل %s. راجع القراءة وعدّلها إذا لزم.', fmt_num(existing.value), coalesce(who, 'موظف'), fmt_num(p_value)),
+    perform notify(cid, 'conflict', 'تعارض في قراءة: ' || cust.name,
+      format('القراءة المسجّلة %s، وأرسل %s القراءة %s. يُرجى مراجعة القراءة وتعديلها عند الحاجة.', fmt_num(existing.value), coalesce(who, 'موظف'), fmt_num(p_value)),
       jsonb_build_object('customer_id', p_customer, 'reading_id', existing.id, 'existing', existing.value, 'incoming', p_value));
     return jsonb_build_object('status', 'conflict', 'reading', to_jsonb(existing));
   end if;
 
   select pr2.value into prev from previous_reading(p_customer, p_cycle) pr2;
   if p_value < prev and not coalesce(p_meter_change, false) then
-    perform fail(format('القراءة (%s) أقل من السابقة (%s). اختر «تبديل عداد / تصحيح» واكتب السبب', fmt_num(p_value), fmt_num(prev)), 'reading_lower');
+    perform fail(format('القراءة (%s) أقل من السابقة (%s). يُرجى اختيار «استبدال عداد / تصحيح» وإدخال السبب', fmt_num(p_value), fmt_num(prev)), 'reading_lower');
   end if;
   if coalesce(p_meter_change, false) and coalesce(trim(p_reason), '') = '' then
-    perform fail('اكتب سبب تبديل العداد / التصحيح', 'reason_required');
+    perform fail('يُرجى إدخال سبب استبدال العداد / التصحيح', 'reason_required');
   end if;
 
   -- تبديل عداد: العداد الجديد بيبلّش من صفر، فالاستهلاك = القراءة نفسها
@@ -704,24 +704,24 @@ begin
   returning id into new_id;
 
   insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
-  values (cid, p_customer, 'invoice', bill.final, p_cycle, new_id, 'فاتورة دورة ' || cy.number, auth.uid());
+  values (cid, p_customer, 'invoice', bill.final, p_cycle, new_id, 'فاتورة الدورة ' || cy.number, auth.uid());
 
   -- إشعارات: استهلاك غريب + تجميع القراءات + اكتمال الدورة
   if is_abn then
-    perform notify(cid, 'abnormal', 'استهلاك غريب: ' || cust.name,
-      format('استهلاك %s كيلو، والمعدّل %s', fmt_num(cons), fmt_num(round(avg_cons, 1))),
+    perform notify(cid, 'abnormal', 'استهلاك غير معتاد: ' || cust.name,
+      format('الاستهلاك %s كيلو، والمتوسط %s', fmt_num(cons), fmt_num(round(avg_cons, 1))),
       jsonb_build_object('customer_id', p_customer, 'reading_id', new_id));
   end if;
   select count(*) into cnt from readings where cycle_id = p_cycle and entered_by = auth.uid();
   select full_name into who from profiles where id = auth.uid();
-  perform notify(cid, 'readings_batch', format('%s أدخل %s قراءة', coalesce(nullif(who, ''), 'موظف'), cnt),
-    'دورة ' || cy.number, jsonb_build_object('cycle_id', p_cycle, 'count', cnt),
+  perform notify(cid, 'readings_batch', format('أدخل %s %s قراءة', coalesce(nullif(who, ''), 'موظف'), cnt),
+    'الدورة ' || cy.number, jsonb_build_object('cycle_id', p_cycle, 'count', cnt),
     'readings:' || p_cycle || ':' || auth.uid());
   select count(*) into cnt from readings where cycle_id = p_cycle;
   select count(*) into total from customers where company_id = cid and status <> 'archived';
   if cnt = total then
     perform notify(cid, 'readings_complete', 'اكتملت قراءات الدورة ' || cy.number,
-      format('%s من %s. صار فيك تبعت الرسائل.', cnt, total), jsonb_build_object('cycle_id', p_cycle),
+      format('%s من %s. يمكنك الآن إرسال الرسائل.', cnt, total), jsonb_build_object('cycle_id', p_cycle),
       'complete:' || p_cycle);
   end if;
 
@@ -740,18 +740,18 @@ begin
   cid := require_perm('readings');
   select * into r from readings where id = p_reading and company_id = cid for update;
   if r.id is null then perform fail('القراءة غير موجودة', 'not_found'); end if;
-  if coalesce(trim(p_reason), '') = '' then perform fail('سبب التعديل إجباري', 'reason_required'); end if;
+  if coalesce(trim(p_reason), '') = '' then perform fail('سبب التعديل مطلوب', 'reason_required'); end if;
   if reading_locked(r.customer_id, r.cycle_id) and not is_company_admin(cid) then
-    perform fail('انبعتت الرسالة للزبون: التعديل للمدير فقط', 'locked');
+    perform fail('أُرسلت الرسالة إلى المشترك، وأصبح التعديل متاحاً للمدير فقط', 'locked');
   end if;
   select * into cy from cycles where id = r.cycle_id;
   if exists (select 1 from readings r2 join cycles c2 on c2.id = r2.cycle_id
              where r2.customer_id = r.customer_id and c2.number > cy.number) then
-    perform fail('في قراءة أحدث لهذا الزبون، عدّل الأحدث بدلاً منها', 'later_exists');
+    perform fail('توجد قراءة أحدث لهذا المشترك، يُرجى تعديل القراءة الأحدث بدلاً منها', 'later_exists');
   end if;
   mc := coalesce(p_meter_change, r.meter_change);
   if p_value < r.previous_value and not mc then
-    perform fail(format('القراءة أقل من السابقة (%s). اختر «تبديل عداد / تصحيح»', fmt_num(r.previous_value)), 'reading_lower');
+    perform fail(format('القراءة أقل من السابقة (%s). يُرجى اختيار «استبدال عداد / تصحيح»', fmt_num(r.previous_value)), 'reading_lower');
   end if;
   if p_value = r.value and mc = r.meter_change then
     return jsonb_build_object('status', 'unchanged', 'reading', to_jsonb(r));
@@ -775,7 +775,7 @@ begin
   if diff <> 0 then
     insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
     values (cid, r.customer_id, 'adjustment', diff, r.cycle_id, r.id,
-            format('تسوية تعديل قراءة دورة %s: %s', cy.number, trim(p_reason)), auth.uid());
+            format('تسوية تعديل قراءة الدورة %s: %s', cy.number, trim(p_reason)), auth.uid());
   end if;
 
   select * into cust from customers where id = r.customer_id;
@@ -801,7 +801,7 @@ begin
     return jsonb_build_object('status', 'duplicate', 'payment', to_jsonb(pay), 'balance', customer_balance(pay.customer_id));
   end if;
   select * into cust from customers where id = p_customer and company_id = cid;
-  if cust.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  if cust.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
   if p_amount is null or p_amount <= 0 then perform fail('المبلغ غير صحيح', 'invalid'); end if;
   if p_method not in ('cash','jawwal_pay','palpay') then perform fail('طريقة الدفع غير معروفة', 'invalid'); end if;
 
@@ -834,10 +834,10 @@ language plpgsql security definer set search_path = public as $$
 declare cid uuid; pay payments;
 begin
   cid := require_perm('admin');
-  if coalesce(trim(p_reason), '') = '' then perform fail('السبب إجباري', 'reason_required'); end if;
+  if coalesce(trim(p_reason), '') = '' then perform fail('السبب مطلوب', 'reason_required'); end if;
   select * into pay from payments where id = p_payment and company_id = cid for update;
   if pay.id is null then perform fail('الدفعة غير موجودة', 'not_found'); end if;
-  if pay.reversed then perform fail('الدفعة ملغاة من قبل', 'invalid'); end if;
+  if pay.reversed then perform fail('الدفعة ملغاة مسبقاً', 'invalid'); end if;
   update payments set reversed = true where id = pay.id;
   insert into ledger(company_id, customer_id, kind, amount, ref_id, note, created_by)
   values (cid, pay.customer_id, 'reversal', pay.amount, pay.id, 'إلغاء دفعة: ' || trim(p_reason), auth.uid());
@@ -850,19 +850,19 @@ language plpgsql security definer set search_path = public as $$
 declare cid uuid; c customers; s company_settings; acc int; opening numeric;
 begin
   cid := require_perm('customers');
-  if coalesce(trim(p ->> 'name'), '') = '' then perform fail('اسم الزبون إجباري', 'invalid'); end if;
+  if coalesce(trim(p ->> 'name'), '') = '' then perform fail('اسم المشترك مطلوب', 'invalid'); end if;
   if coalesce(trim(p ->> 'national_id'), '') <> '' then
-    if trim(p ->> 'national_id') !~ '^[0-9]{9}$' then perform fail('رقم الهوية لازم يكون 9 أرقام', 'invalid'); end if;
+    if trim(p ->> 'national_id') !~ '^[0-9]{9}$' then perform fail('يجب أن يتكون رقم الهوية من 9 أرقام', 'invalid'); end if;
     if exists (select 1 from customers where company_id = cid and national_id = trim(p ->> 'national_id')
                and id is distinct from nullif(p ->> 'id', '')::uuid) then
-      perform fail('رقم الهوية مسجّل لزبون ثاني', 'duplicate');
+      perform fail('رقم الهوية مسجّل لمشترك آخر', 'duplicate');
     end if;
   end if;
 
   if p ->> 'id' is null then
     acc := coalesce((p ->> 'account_no')::int, (select coalesce(max(account_no), 0) + 1 from customers where company_id = cid));
     if exists (select 1 from customers where company_id = cid and account_no = acc) then
-      perform fail('رقم الحساب مستخدم لزبون ثاني', 'duplicate');
+      perform fail('رقم الحساب مستخدم لمشترك آخر', 'duplicate');
     end if;
     insert into customers(company_id, account_no, name, national_id, phone, meter_no, address, is_special, route_order,
                           initial_reading, notes, created_by)
@@ -883,9 +883,9 @@ begin
     end if;
   else
     select * into c from customers where id = (p ->> 'id')::uuid and company_id = cid;
-    if c.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+    if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
     if (p ->> 'is_special') is not null and (p ->> 'is_special')::boolean <> c.is_special and not is_company_admin(cid) then
-      perform fail('تغيير «استثنائي» للمدير فقط', 'forbidden');
+      perform fail('تغيير تصنيف «استثنائي» متاح للمدير فقط', 'forbidden');
     end if;
     update customers set
       name = trim(p ->> 'name'),
@@ -909,7 +909,7 @@ declare cid uuid; c customers;
 begin
   cid := require_perm('admin');
   select * into c from customers where id = p_customer and company_id = cid for update;
-  if c.id is null then perform fail('الزبون غير موجود', 'not_found'); end if;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
   if p_action = 'disconnect' then
     update customers set status = 'disconnected' where id = c.id;
     insert into disconnections(company_id, customer_id, action, note, created_by) values (cid, c.id, 'disconnect', coalesce(p_note, ''), auth.uid());
@@ -983,8 +983,8 @@ language plpgsql security definer set search_path = public as $$
 declare cid uuid; s company_settings; c record; b text; ids uuid[] := '{}'; mid uuid;
 begin
   cid := require_perm('admin');
-  if p_kind not in ('reminder','broadcast') then perform fail('نوع غير معروف', 'invalid'); end if;
-  if p_kind = 'broadcast' and coalesce(trim(p_body), '') = '' then perform fail('نص الرسالة فاضي', 'invalid'); end if;
+  if p_kind not in ('reminder','broadcast') then perform fail('نوع الرسالة غير معروف', 'invalid'); end if;
+  if p_kind = 'broadcast' and coalesce(trim(p_body), '') = '' then perform fail('نص الرسالة فارغ', 'invalid'); end if;
   select * into s from company_settings where company_id = cid;
   for c in select * from customers where company_id = cid and id = any(p_customers) and phone <> '' loop
     b := render_template(coalesce(nullif(trim(p_body), ''), s.reminder_template), jsonb_build_object(
@@ -1131,7 +1131,7 @@ end $$;
 create or replace function public.platform_companies() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  if not is_platform_admin() then perform fail('هذه العملية متاحة لمطوّر المنصة فقط', 'forbidden'); end if;
   return (select coalesce(jsonb_agg(x order by x.created_at), '[]') from (
     select co.*,
       (select count(*) from customers c where c.company_id = co.id and c.status <> 'archived') as customers_count,
@@ -1146,7 +1146,7 @@ end $$;
 create or replace function public.platform_update_company(p_id uuid, p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  if not is_platform_admin() then perform fail('هذه العملية متاحة لمطوّر المنصة فقط', 'forbidden'); end if;
   update companies set
     name          = coalesce(p ->> 'name', name),
     plan_name     = coalesce(p ->> 'plan_name', plan_name),
@@ -1166,7 +1166,7 @@ create or replace function public.platform_set_sms_secret(p_company uuid, p_api_
 returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  if not is_platform_admin() then perform fail('هذه العملية متاحة لمطوّر المنصة فقط', 'forbidden'); end if;
   insert into company_secrets(company_id, sms_api_key, sms_sender, updated_at)
   values (p_company, nullif(trim(p_api_key), ''), nullif(trim(p_sender), ''), now())
   on conflict (company_id) do update set
@@ -1209,9 +1209,9 @@ end $$;
 create or replace function public.set_company_logo(p_company uuid, p_logo text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 begin
-  if not (is_platform_admin() or is_company_admin(p_company)) then perform fail('ما عندك صلاحية', 'forbidden'); end if;
+  if not (is_platform_admin() or is_company_admin(p_company)) then perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden'); end if;
   if p_logo is not null and (p_logo !~ '^data:image/(png|jpeg|webp);base64,' or length(p_logo) > 300000) then
-    perform fail('الصورة لازم تكون PNG أو JPG وحجمها صغير', 'invalid');
+    perform fail('يجب أن تكون الصورة بصيغة PNG أو JPG وبحجم صغير', 'invalid');
   end if;
   update companies set logo = p_logo where id = p_company;
   return jsonb_build_object('status', 'ok');
@@ -1389,7 +1389,7 @@ create or replace function public.push_subscribe(p_endpoint text, p_p256dh text,
 returns void language plpgsql security definer set search_path = public as $$
 declare cid uuid := my_company();
 begin
-  if not is_company_admin(cid) then perform fail('إشعارات الجوال للمدير فقط', 'forbidden'); end if;
+  if not is_company_admin(cid) then perform fail('إشعارات الجوال متاحة للمدير فقط', 'forbidden'); end if;
   if coalesce(p_endpoint, '') !~ '^https://' or length(p_endpoint) > 1000
      or coalesce(p_p256dh, '') = '' or coalesce(p_auth, '') = '' then
     perform fail('بيانات الاشتراك غير صالحة', 'invalid');
@@ -1537,7 +1537,7 @@ end $$;
 create or replace function public.clear_client_errors() returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not is_platform_admin() then perform fail('للمطوّر فقط', 'forbidden'); end if;
+  if not is_platform_admin() then perform fail('هذه العملية متاحة لمطوّر المنصة فقط', 'forbidden'); end if;
   delete from client_errors;
 end $$;
 

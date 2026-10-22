@@ -31,7 +31,7 @@ export class ReportsView {
 
     const run = (fn) => (e) => busy(e.currentTarget, async () => {
       const r = range();
-      try { await fn(r); } catch (err) { Toast.error(err.network ? "التقارير بحاجة نت" : err.message); }
+      try { await fn(r); } catch (err) { Toast.error(err.network ? "تتطلب التقارير اتصالاً بالإنترنت" : err.message); }
     });
 
     this.#el = h("div", { class: "page" },
@@ -40,11 +40,11 @@ export class ReportsView {
           h("div", { class: "row-actions" },
             h("button", { class: "btn btn--primary", on: { click: run((r) => Exporter.periodExcel(app, r.from, r.to, r.label)) } }, icon("download", 18), h("span", { text: "Excel" })),
             h("button", { class: "btn btn--ghost", on: { click: run((r) => Exporter.periodPdf(app, r.from, r.to, r.label)) } }, icon("file", 18), h("span", { text: "PDF" }))))),
-      h("section", { class: "card" }, sectionTitle("الزبائن والديون الحالية"),
-        h("p", { class: "muted small", text: "قائمة كل الزبائن مع الرصيد وحالة الدفع والالتزام." }),
-        h("button", { class: "btn btn--ghost", on: { click: () => Exporter.customers(app, app.store.state.customers) } }, icon("download", 18), h("span", { text: "Excel الزبائن" }))),
+      h("section", { class: "card" }, sectionTitle("المشتركون والمستحقات الحالية"),
+        h("p", { class: "muted small", text: "قائمة بجميع المشتركين مع الرصيد وحالة الدفع ودرجة الالتزام." }),
+        h("button", { class: "btn btn--ghost", on: { click: () => Exporter.customers(app, app.store.state.customers) } }, icon("download", 18), h("span", { text: "Excel المشتركين" }))),
       app.store.isAdmin && h("section", { class: "card" }, sectionTitle("نسخة احتياطية كاملة"),
-        h("p", { class: "muted small", text: "كل بيانات الشركة (زبائن، قراءات، دفتر، دفعات، رسائل، أسعار) بملف Excel واحد. احفظها بمكان آمن." }),
+        h("p", { class: "muted small", text: "جميع بيانات الشركة (المشتركون، القراءات، الدفتر، الدفعات، الرسائل، الأسعار) في ملف Excel واحد. يُرجى حفظها في مكان آمن." }),
         h("button", { class: "btn btn--ghost", on: { click: run(() => Exporter.backup(app)) } }, icon("shield", 18), h("span", { text: "تنزيل نسخة احتياطية" }))));
   }
 

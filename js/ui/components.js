@@ -84,7 +84,7 @@ export class Modal {
     const err = h("p", { class: "field__error" });
     const submit = () => {
       const v = input.value.trim();
-      if (required && !v) { err.textContent = "هالحقل إجباري"; input.focus(); return; }
+      if (required && !v) { err.textContent = "هذا الحقل مطلوب"; input.focus(); return; }
       m.close(v);
     };
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !multiline) submit(); });
@@ -215,17 +215,26 @@ export class NumPad {
 
 // ---------- عناصر عرض صغيرة ----------
 export const PAY_STATUS = {
-  paid: { label: "سدّد", cls: "ok", emoji: "✅" },
-  partial: { label: "جزئي", cls: "warn", emoji: "🟡" },
-  late: { label: "متأخر", cls: "danger", emoji: "🔴" },
-  due: { label: "مستحق", cls: "info", emoji: "🔵" },
+  paid: { label: "مسدَّد", cls: "ok" },
+  partial: { label: "مسدَّد جزئياً", cls: "warn" },
+  late: { label: "متأخر عن السداد", cls: "danger" },
+  due: { label: "مستحق", cls: "info" },
 };
 
 export const COMPLIANCE = {
-  good: { label: "ملتزم", dot: "🟢" },
-  medium: { label: "أحياناً بيتأخر", dot: "🟡" },
-  bad: { label: "متعثر", dot: "🔴" },
+  good: { label: "ملتزم بالسداد" },
+  medium: { label: "يتأخر أحياناً" },
+  bad: { label: "متعثر" },
 };
+
+/** نقطة ملوّنة لدرجة الالتزام (بدل الإيموجي)، مع النص أو بدونه */
+export function complianceMark(key, { withLabel = true } = {}) {
+  const comp = COMPLIANCE[key];
+  if (!comp) return null;
+  return h("span", { class: `compliance compliance--${key}`, attrs: withLabel ? null : { title: comp.label, "aria-label": comp.label, role: "img" } },
+    h("span", { class: "compliance__dot", attrs: { "aria-hidden": "true" } }),
+    withLabel && h("span", { text: comp.label }));
+}
 
 export const METHODS = { cash: "نقدي", jawwal_pay: "جوال باي", palpay: "بال باي" };
 
@@ -245,18 +254,18 @@ export function emptyState(text, iconName = "list", action = null) {
 }
 
 export function spinner() {
-  return h("div", { class: "spinner", attrs: { role: "progressbar", "aria-label": "جار التحميل" } });
+  return h("div", { class: "spinner", attrs: { role: "progressbar", "aria-label": "جارٍ التحميل" } });
 }
 
 export function balanceText(balance) {
   const b = Number(balance);
   if (b > 0) return h("span", { class: "amount amount--debt", text: Fmt.money(b) });
-  if (b < 0) return h("span", { class: "amount amount--credit", text: `${Fmt.money(-b)} له` });
+  if (b < 0) return h("span", { class: "amount amount--credit", text: `${Fmt.money(-b)} رصيد دائن` });
   return h("span", { class: "amount amount--zero", text: "0 ₪" });
 }
 
 export function sectionTitle(text, extra = null) {
-  return h("div", { class: "section-title" }, h("h3", { text }), extra);
+  return h("div", { class: "section-title" }, h("h3", {}, text), extra);
 }
 
 export function setLoading(container) {

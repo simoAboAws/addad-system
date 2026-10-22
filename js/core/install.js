@@ -16,7 +16,7 @@ class Installer extends EventTarget {
     window.addEventListener("appinstalled", () => {
       this.#prompt = null;
       this.dispatchEvent(new Event("change"));
-      Toast.ok("تم تثبيت التطبيق ✓");
+      Toast.ok("تم تثبيت التطبيق بنجاح");
     });
   }
 
@@ -51,12 +51,12 @@ class Installer extends EventTarget {
     const body = h("div", { class: "stack" },
       h("ol", { class: "install-steps" },
         step("افتح الموقع من ", h("strong", { text: "Safari" }), "."),
-        step("اضغط زر المشاركة ", icon("share", 20, "install-steps__icon"), " (أسفل منتصف الشاشة، أو فوق جنب الرابط)."),
-        step("مرّر لتحت واختر ", h("strong", { text: "«إضافة إلى الشاشة الرئيسية»" }), " ", icon("plus", 20, "install-steps__icon"), "."),
-        step("اضغط ", h("strong", { text: "«إضافة»" }), " فوق، وبيظهر عدّاد على شاشتك.")),
-      h("p", { class: "muted small", text: "بعد التثبيت افتح عدّاد من أيقونته على الشاشة، مش من Safari. هيك بتشتغل إشعارات الجوال كمان." }));
+        step("اضغط زر المشاركة ", icon("share", 20, "install-steps__icon"), " (أسفل منتصف الشاشة، أو أعلاها بجانب الرابط)."),
+        step("مرّر للأسفل واختر ", h("strong", { text: "«إضافة إلى الشاشة الرئيسية»" }), " ", icon("plus", 20, "install-steps__icon"), "."),
+        step("اضغط ", h("strong", { text: "«إضافة»" }), " في الأعلى، وسيظهر عدّاد على شاشتك الرئيسية.")),
+      h("p", { class: "muted small", text: "بعد التثبيت، افتح عدّاد من أيقونته على الشاشة الرئيسية وليس من Safari، لتعمل إشعارات الجوال أيضاً." }));
     m = new Modal({ title: "تثبيت عدّاد على الآيفون", body,
-      footer: h("button", { class: "btn btn--primary", text: "فهمت", on: { click: () => m.close() } }) });
+      footer: h("button", { class: "btn btn--primary", text: "حسناً", on: { click: () => m.close() } }) });
     return m.open();
   }
 }
@@ -64,7 +64,7 @@ class Installer extends EventTarget {
 export const installer = new Installer();
 
 /** حاوية الزر: بتتحدّث لحالها (بيظهر لما يصير التثبيت متاح، وبيختفي بعده) */
-export function installButton({ cls = "btn btn--ghost btn--block", label = "ثبّت التطبيق على جهازك", labelCls = null, iconSize = 20 } = {}) {
+export function installButton({ cls = "btn btn--ghost btn--block", label = "تثبيت التطبيق على جهازك", labelCls = null, iconSize = 20 } = {}) {
   const box = h("div", { class: "install-box" });
   let shown = false; // انعرض بالصفحة مرة على الأقل
   const draw = () => {

@@ -67,8 +67,8 @@ export class DashboardView {
       this.#cards(st),
       h("div", { class: "dash-grid" },
         h("section", { class: "card dash-grid__late" }, this.#lateList()),
-        h("section", { class: "card dash-grid__chart" }, sectionTitle("التحصيل بآخر 8 دورات"), this.#chart(st.history ?? [])),
-        h("section", { class: "card dash-grid__methods" }, sectionTitle("توزيع الدفعات بهالدورة"), this.#methods(st.methods ?? {})),
+        h("section", { class: "card dash-grid__chart" }, sectionTitle("التحصيل خلال آخر 8 دورات"), this.#chart(st.history ?? [])),
+        h("section", { class: "card dash-grid__methods" }, sectionTitle("توزيع الدفعات في الدورة الحالية"), this.#methods(st.methods ?? {})),
         h("section", { class: "card dash-grid__alerts" }, this.#alerts())));
   }
 
@@ -77,18 +77,18 @@ export class DashboardView {
     const { store } = this.#app;
     if (!cy) {
       return h("section", { class: "cycle-bar cycle-bar--empty" },
-        h("div", {}, h("h2", { text: "أهلا فيك بعدّاد 👋" }), h("p", { text: "أضف الزبائن، وبعدين ابدأ أول دورة قراءات." })),
+        h("div", {}, h("h2", { text: "مرحباً بك في عدّاد" }), h("p", { text: "ابدأ بإضافة المشتركين، ثم افتح أول دورة قراءات." })),
         h("div", { class: "cycle-bar__actions" },
-          h("a", { class: "btn btn--ghost-light", href: "#/customers", text: "الزبائن" }),
-          store.writable && h("button", { class: "btn btn--amber", text: "ابدأ الدورة 1", on: { click: () => this.#newCycle() } })));
+          h("a", { class: "btn btn--ghost-light", href: "#/customers", text: "المشتركون" }),
+          store.writable && h("button", { class: "btn btn--amber", text: "بدء الدورة 1", on: { click: () => this.#newCycle() } })));
     }
     const pct = st.customers_total ? Math.round((st.readings_done / st.customers_total) * 100) : 0;
     const collectedPct = st.due_cycle ? Math.round(((st.collected_cycle ?? 0) / st.due_cycle) * 100) : 0;
     return h("section", { class: "cycle-bar" },
       h("div", { class: "cycle-bar__head" },
         h("div", {},
-          h("span", { class: "cycle-bar__kicker", text: { open: "الدورة الحالية", sent: "انبعتت الرسائل", closed: "مغلقة" }[cy.status] }),
-          h("h2", { class: "cycle-bar__title", text: `دورة ${cy.number} – ${Fmt.dayDate(cy.scheduled_date)}` })),
+          h("span", { class: "cycle-bar__kicker", text: { open: "الدورة الحالية", sent: "تم إرسال الرسائل", closed: "مغلقة" }[cy.status] }),
+          h("h2", { class: "cycle-bar__title", text: `الدورة ${cy.number} – ${Fmt.dayDate(cy.scheduled_date)}` })),
         h("div", { class: "cycle-bar__actions" },
           this.#isReadingDay(cy) && h("a", { class: "btn btn--ghost-light", href: "#/cashbox" }, icon("wallet", 18), h("span", { text: "صندوق الدورة" })),
           h("a", { class: "btn btn--amber", href: "#/messages" }, icon("send", 18), h("span", { text: "إرسال الرسائل" })),
@@ -97,7 +97,7 @@ export class DashboardView {
         this.#progress("القراءات", `${st.readings_done}/${st.customers_total}`, pct),
         this.#progress("الرسائل المرسلة", `${st.messages_sent}`, st.readings_done ? Math.round((st.messages_sent / st.readings_done) * 100) : 0),
         this.#progress("التحصيل", st.collected_cycle === null ? "—" : `${collectedPct}%`, collectedPct)),
-      st.offline && h("p", { class: "cycle-bar__note", text: "بدون نت: الأرقام من آخر مزامنة" }));
+      st.offline && h("p", { class: "cycle-bar__note", text: "غير متصل: الأرقام المعروضة من آخر مزامنة" }));
   }
 
   /** يوم القراءة: يوم الدورة المحدد، أو يوم القراءة المعتاد بالإعدادات */
@@ -123,9 +123,9 @@ export class DashboardView {
       h("strong", { class: "stat-card__value", text: value }),
       sub && h("span", { class: "stat-card__sub", text: sub }));
     return h("section", { class: "stat-cards" },
-      card("المستحق بهالدورة", Fmt.money(st.due_cycle), `${st.readings_done} فاتورة`, "navy", "receipt"),
+      card("مستحقات الدورة", Fmt.money(st.due_cycle), `${st.readings_done} فاتورة`, "navy", "receipt"),
       card("المحصّل", st.collected_cycle === null ? "—" : Fmt.money(st.collected_cycle), "من بداية الدورة", "teal", "wallet"),
-      card("مجموع الديون", Fmt.money(st.total_debt), `${st.debtors} زبون عليه دين`, "danger", "alert"),
+      card("مجموع الديون", Fmt.money(st.total_debt), `${st.debtors} مشترك عليه مستحقات`, "danger", "alert"),
       card("نسبة التحصيل", st.collected_cycle === null ? "—" : `${ratio}%`, st.disconnected ? `${st.disconnected} مفصول` : null, "amber", "chart"));
   }
 
@@ -133,13 +133,13 @@ export class DashboardView {
     const late = this.#app.store.state.customers
       .filter((c) => c.pay_status === "late" && c.status !== "archived")
       .sort((a, b) => b.balance - a.balance);
-    const head = sectionTitle(`لم يسدد القسط المستحق (${late.length})`,
-      late.length > 0 && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => sendReminders(this.#app, late) } }, icon("send", 16), h("span", { text: "تذكير للكل" })));
-    if (!late.length) return [head, emptyState("ما في متأخرين 👏", "check")];
+    const head = sectionTitle(`المتأخرون عن السداد (${late.length})`,
+      late.length > 0 && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => sendReminders(this.#app, late) } }, icon("send", 16), h("span", { text: "تذكير الجميع" })));
+    if (!late.length) return [head, emptyState("لا يوجد مشتركون متأخرون عن السداد", "checkCircle")];
     return [head, h("ul", { class: "late-list" }, late.slice(0, 8).map((c) => h("li", { class: "late-item" },
       h("a", { class: "late-item__info", href: `#/customer/${c.id}` },
         h("strong", { text: c.name }),
-        h("span", { class: "muted", text: `#${c.account_no} · متأخر ${c.late_days ?? 0} يوم${c.status === "disconnected" ? " · مفصول" : ""}` })),
+        h("span", { class: "muted", text: `#${c.account_no} · متأخر منذ ${c.late_days ?? 0} يوم${c.status === "disconnected" ? " · مفصول" : ""}` })),
       h("span", { class: "amount amount--debt", text: Fmt.money(c.balance) }),
       h("div", { class: "late-item__actions" },
         h("button", { class: "icon-btn", attrs: { title: "تذكير", "aria-label": "تذكير" }, on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18)),
@@ -148,7 +148,7 @@ export class DashboardView {
   }
 
   #chart(history) {
-    if (!history.length) return this.#stats ? emptyState("لسا ما في دورات", "chart") : h("div", { class: "center-pad" }, spinner());
+    if (!history.length) return this.#stats ? emptyState("لا توجد دورات بعد", "chart") : h("div", { class: "center-pad" }, spinner());
     const W = 480, H = 200, pad = 28, n = history.length;
     const max = Math.max(1, ...history.map((x) => Math.max(Number(x.invoiced), Number(x.collected))));
     const slot = (W - pad) / n, bw = Math.min(18, slot / 3);
@@ -174,7 +174,7 @@ export class DashboardView {
 
   #methods(m) {
     const total = Object.values(m).reduce((a, b) => a + Number(b), 0);
-    if (!total) return emptyState("لسا ما في دفعات بهالدورة", "wallet");
+    if (!total) return emptyState("لا توجد دفعات في الدورة الحالية", "wallet");
     const bar = h("div", { class: "stack-bar" });
     const rows = [];
     for (const [k, label] of Object.entries(METHODS)) {
@@ -189,8 +189,8 @@ export class DashboardView {
   }
 
   #alerts() {
-    const head = sectionTitle("تنبيهات", h("a", { class: "link-more", href: "#/notifications", text: "الكل" }));
-    if (!this.#notes.length) return [head, emptyState("ما في تنبيهات جديدة", "bell")];
+    const head = sectionTitle("التنبيهات", h("a", { class: "link-more", href: "#/notifications", text: "عرض الكل" }));
+    if (!this.#notes.length) return [head, emptyState("لا توجد تنبيهات جديدة", "bell")];
     return [head, h("ul", { class: "alert-list" }, this.#notes.map((n) => h("li", { class: `alert-item alert-item--${n.kind}` },
       h("strong", { text: n.title }), n.body && h("span", { class: "muted", text: n.body }), h("time", { class: "muted", text: Fmt.ago(n.created_at) }))))];
   }
@@ -211,14 +211,14 @@ export class DashboardView {
         await store.refresh();
         await this.#load();
         modal.close(true);
-        Toast.ok("بدأت دورة جديدة");
+        Toast.ok("تم بدء دورة جديدة");
       } catch (e) { Toast.error(e.message); }
     }));
     modal = new Modal({
       title: "دورة قراءات جديدة", size: "sm",
       body: h("div", { class: "stack" },
-        cy && h("p", { class: "muted", text: `الدورة ${cy.number} رح تتسكّر. القراءات الناقصة فيها ما بتعود تنضاف.` }),
-        field(`يوم القراءة (الافتراضي ${Fmt.DAYS[wd]})`, date, { hint: "تغيير اليوم بيأثر على هالدورة بس، وبعدها بترجع لليوم المعتاد" })),
+        cy && h("p", { class: "muted", text: `سيتم إغلاق الدورة ${cy.number}، ولن يكون بالإمكان إضافة القراءات المتبقية فيها.` }),
+        field(`يوم القراءة (الافتراضي: ${Fmt.DAYS[wd]})`, date, { hint: "ينطبق تغيير اليوم على هذه الدورة فقط، ثم يعود إلى اليوم المعتاد." })),
       footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => modal.close() } }), go],
     });
     modal.open();

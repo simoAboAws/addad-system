@@ -110,11 +110,11 @@ async function login(p, user, pass, hash = "#/notifications") {
 const { p } = await page(devices["Pixel 7"], "android");
 await login(p, boss, "boss12345");
 const first = await p.textContent(".push-card strong");
-check(first.includes("مش مفعّلة"), `الحالة الأولى: مش مفعّلة (${first})`);
+check(first.includes("غير مفعّلة"), `الحالة الأولى: غير مفعّلة (${first})`);
 await p.screenshot({ path: `${OUT}push-1-off-mobile.png` });
 
 await p.click("text=تفعيل إشعارات الجوال");
-await p.waitForFunction(() => document.querySelector(".push-card strong")?.textContent.includes("مفعّلة على هالجهاز ✅"), null, { timeout: 10000 });
+await p.waitForFunction(() => /: مفعّلة على هذا الجهاز/.test(document.querySelector(".push-card strong")?.textContent ?? ""), null, { timeout: 10000 });
 check(true, "التفعيل: الحالة صارت مفعّلة");
 const keyLen = await p.evaluate(() => window.__vapidKeyLen);
 check(keyLen === 65, `مفتاح VAPID العام 65 بايت (${keyLen})`);
@@ -122,7 +122,7 @@ await p.waitForTimeout(800);
 await p.screenshot({ path: `${OUT}push-2-on-mobile.png` });
 
 const before = (await pushLog()).length;
-await p.click("text=إشعار تجربة");
+await p.click("text=إرسال إشعار تجريبي");
 await sleep(1500);
 let log = await pushLog();
 check(log.length === before + 1, "إشعار التجربة وصل لخدمة Push");
@@ -141,7 +141,7 @@ check(/^vapid t=.+, k=.+/.test(last?.headers.authorization ?? ""), "توقيع V
   check(claims.aud === "https://push.mock" && /^https?:\/\//.test(claims.sub) && claims.exp > Date.now() / 1000, `JWT: aud=${claims.aud} sub=${claims.sub}`);
 }
 const testMsg = last && decrypt(last.body, ua.getPrivateKey(), uaPublic, authSecret);
-check(testMsg?.title === "🔔 تجربة إشعار", `فك التشفير: ${testMsg?.title}`);
+check(testMsg?.title === "إشعار تجريبي", `فك التشفير: ${testMsg?.title}`);
 await p.screenshot({ path: `${OUT}push-3-test-sent-mobile.png` });
 
 // حدث حقيقي: دفعة ← trigger ← pg_net ← push-notify ← الجهاز
@@ -152,7 +152,7 @@ let got = null;
 for (let i = 0; i < 20 && !got; i++) { await sleep(500); const l = await pushLog(); if (l.length > n0) got = l.at(-1); }
 check(!!got, "إشعار الدفعة وصل تلقائياً (trigger → pg_net → push-notify)");
 const payMsg = got && decrypt(got.body, ua.getPrivateKey(), uaPublic, authSecret);
-check(payMsg?.title?.includes("💰 دفعة 20") && payMsg?.title?.includes("محمد التجربة"), `محتوى إشعار الدفعة: ${payMsg?.title}`);
+check(payMsg?.title?.startsWith("دفعة 20") && payMsg?.title?.includes("محمد التجربة"), `محتوى إشعار الدفعة: ${payMsg?.title}`);
 check(payMsg?.url === `#/customer/${custId}`, "الضغط بيفتح صفحة الزبون");
 await sleep(1500);
 check((await pushLog()).length === n0 + 1, "ما في تكرار للإشعار");
@@ -178,7 +178,7 @@ const regId = await new Promise((resolve) => {
 });
 if (regId) {
   await cdp.send("ServiceWorker.deliverPushMessage", { origin: new URL(SITE).origin, registrationId: regId,
-    data: JSON.stringify({ title: "💰 دفعة 20₪ من محمد التجربة", body: "", tag: "t1", url: `#/customer/${custId}` }) });
+    data: JSON.stringify({ title: "دفعة 20₪ من محمد التجربة", body: "", tag: "t1", url: `#/customer/${custId}` }) });
   await sleep(1000);
   const shown = await p.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => ({ title: n.title, dir: n.dir, url: n.data?.url })));
   check(shown.some((n) => n.title.includes("دفعة 20") && n.dir === "rtl" && n.url?.startsWith("#/customer/")), `SW عرض الإشعار (${shown.length})`);
@@ -187,8 +187,8 @@ if (regId) {
 }
 
 // إيقاف على الجهاز
-await p.click("text=إيقاف على هالجهاز");
-await p.waitForFunction(() => document.querySelector(".push-card strong")?.textContent.includes("مش مفعّلة"), null, { timeout: 10000 });
+await p.click("text=إيقاف على هذا الجهاز");
+await p.waitForFunction(() => document.querySelector(".push-card strong")?.textContent.includes("غير مفعّلة"), null, { timeout: 10000 });
 const subsLeft = await fetch(`${API}/rest/v1/push_subscriptions?select=id`, { headers: { apikey: KEY, authorization: `Bearer ${bossTok}` } }).then((r) => r.json());
 check(Array.isArray(subsLeft) && subsLeft.length === 0, "الإيقاف مسح الاشتراك من القاعدة");
 
@@ -204,7 +204,7 @@ await desk.screenshot({ path: `${OUT}push-5-desktop.png` });
 
 const { p: ios } = await page(devices["iPhone 13"], "iphone-safari", { stubPush: false });
 await login(ios, boss, "boss12345");
-check((await ios.textContent(".push-card strong")).includes("أضف التطبيق"), "الآيفون من Safari: بيطلب إضافة للشاشة الرئيسية");
+check((await ios.textContent(".push-card strong")).includes("إضافة التطبيق"), "الآيفون من Safari: بيطلب إضافة للشاشة الرئيسية");
 await ios.screenshot({ path: `${OUT}push-6-iphone-safari.png` });
 
 await browser.close();

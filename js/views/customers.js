@@ -1,26 +1,26 @@
-// قسم الزبائن: شرائح فلترة ملونة، بحث ذكي، ترتيب، بطاقات (جوال) أو جدول + لوحة تفاصيل (آيباد/كمبيوتر)
-import { h, icon, mount, clear, debounce } from "../core/dom.js";
+// قسم المشتركين: شرائح فلترة ملونة، بحث ذكي، ترتيب، بطاقات (جوال) أو جدول + لوحة تفاصيل (آيباد/كمبيوتر)
+import { h, icon, mount, clear, debounce, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { statusBadge, emptyState, COMPLIANCE, balanceText } from "../ui/components.js";
+import { statusBadge, emptyState, complianceMark, balanceText } from "../ui/components.js";
 import { openCustomerForm, sendReminders } from "./actions.js";
 import { CustomerDetail } from "./customer-detail.js";
 import { Exporter } from "../core/exporter.js";
 
 const FILTERS = [
   { id: "all", label: "الكل", test: () => true },
-  { id: "paid", label: "✅ سدّد", test: (c) => c.pay_status === "paid" && c.status === "active" },
-  { id: "partial", label: "🟡 جزئي", test: (c) => c.pay_status === "partial" && c.status === "active" },
-  { id: "late", label: "🔴 متأخر", test: (c) => c.pay_status === "late" },
-  { id: "disconnected", label: "⚫ مفصول", test: (c) => c.status === "disconnected" },
-  { id: "special", label: "⭐ استثنائي", test: (c) => c.is_special },
-  { id: "unread", label: "⏳ ما انقرا هالدورة", test: (c) => !c.read_this_cycle && c.status !== "archived" },
-  { id: "new", label: "🆕 جديد", test: (c) => c.is_new },
+  { id: "paid", label: "مسدَّد", test: (c) => c.pay_status === "paid" && c.status === "active" },
+  { id: "partial", label: "مسدَّد جزئياً", test: (c) => c.pay_status === "partial" && c.status === "active" },
+  { id: "late", label: "متأخر عن السداد", test: (c) => c.pay_status === "late" },
+  { id: "disconnected", label: "مفصول", test: (c) => c.status === "disconnected" },
+  { id: "special", label: "استثنائي", test: (c) => c.is_special },
+  { id: "unread", label: "لم تتم القراءة", test: (c) => !c.read_this_cycle && c.status !== "archived" },
+  { id: "new", label: "جديد", test: (c) => c.is_new },
   { id: "archived", label: "مؤرشف", test: (c) => c.status === "archived" },
 ];
 
 const SORTS = [
-  ["debt", "أكبر دين", (a, b) => b.balance - a.balance],
-  ["late", "أقدم تأخير", (a, b) => (b.late_days ?? -1) - (a.late_days ?? -1) || b.balance - a.balance],
+  ["debt", "الأعلى مستحقات", (a, b) => b.balance - a.balance],
+  ["late", "الأطول تأخيراً", (a, b) => (b.late_days ?? -1) - (a.late_days ?? -1) || b.balance - a.balance],
   ["name", "الاسم", (a, b) => a.name.localeCompare(b.name, "ar")],
   ["account", "رقم الحساب", (a, b) => a.account_no - b.account_no],
   ["consumption", "الاستهلاك", (a, b) => (b.avg_consumption ?? 0) - (a.avg_consumption ?? 0)],
@@ -43,8 +43,8 @@ export function smartFilter(customers, rawQuery) {
       const v = Number(m[3]);
       const op = { ">": (a) => a > v, "<": (a) => a < v, ">=": (a) => a >= v, "<=": (a) => a <= v, "=": (a) => a === v }[m[2]];
       tests.push((c) => op(Number(c[field] ?? 0)));
-    } else if (tok === "متأخر" || tok === "متأخرين") tests.push((c) => c.pay_status === "late");
-    else if (tok === "مفصول" || tok === "مفصولين") tests.push((c) => c.status === "disconnected");
+    } else if (tok === "متأخر" || tok === "متأخرين" || tok === "متأخرون") tests.push((c) => c.pay_status === "late");
+    else if (tok === "مفصول" || tok === "مفصولين" || tok === "مفصولون") tests.push((c) => c.status === "disconnected");
     else if (tok === "استثنائي") tests.push((c) => c.is_special);
     else if (tok === "جديد") tests.push((c) => c.is_new);
     else if (tok === "مديون" || tok === "دين") tests.push((c) => c.balance > 0);
@@ -86,7 +86,7 @@ export class CustomersView {
     const { store } = this.#app;
     const search = h("input", {
       class: "input search__input", value: ui.query,
-      attrs: { type: "search", placeholder: "اسم، رقم هوية، جوال، عداد… أو دين>100", "aria-label": "بحث", enterkeyhint: "search" },
+      attrs: { type: "search", placeholder: "الاسم، رقم الهوية، الجوال، العداد… أو دين>100", "aria-label": "بحث", enterkeyhint: "search" },
     });
     search.addEventListener("input", debounce(() => { ui.query = search.value; this.#refresh(); }, 120));
     const sort = h("select", { class: "input input--sm", attrs: { "aria-label": "ترتيب" } },
@@ -98,7 +98,7 @@ export class CustomersView {
     const actions = h("div", { class: "toolbar__actions" },
       store.isAdmin && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#bulkRemind() } }, icon("send", 16), h("span", { text: "تذكير SMS" })),
       store.can("export") && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#export() } }, icon("download", 16), h("span", { text: "تصدير" })),
-      store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--primary", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "زبون جديد" })));
+      store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--primary", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "مشترك جديد" })));
 
     this.#list = h("div", { class: "customer-list" });
     this.#detailHost = h("aside", { class: "detail-pane" });
@@ -113,7 +113,7 @@ export class CustomersView {
     this.#el = h("div", { class: `page page--split ${this.#params.id ? "has-detail" : ""}` }, listPane, this.#detailHost);
     this.#refresh();
     if (this.#params.id) this.#showDetail(this.#params.id);
-    else mount(this.#detailHost, emptyState("اختر زبون لعرض تفاصيله", "users"));
+    else mount(this.#detailHost, emptyState("اختر مشتركاً لعرض تفاصيله", "users"));
   }
 
   #refresh() {
@@ -131,7 +131,7 @@ export class CustomersView {
     const f = FILTERS.find((x) => x.id === ui.filter) ?? FILTERS[0];
     const sorter = SORTS.find((s) => s[0] === ui.sort)?.[2] ?? SORTS[3][2];
     this.#results = (f.id === "archived" ? smartFilter(all, ui.query) : searched).filter(f.test).sort(sorter);
-    this.#countEl.textContent = `${this.#results.length} زبون`;
+    this.#countEl.textContent = `${this.#results.length} مشترك`;
     this.#renderList();
     this.#detail?.update();
   }
@@ -141,13 +141,13 @@ export class CustomersView {
     clear(this.#list);
     this.#rendered = 0;
     if (!this.#results.length) {
-      this.#list.append(emptyState(this.#app.store.state.customers.length ? "ما في نتائج" : "لسا ما في زبائن. أضف أول زبون.", "users"));
+      this.#list.append(emptyState(this.#app.store.state.customers.length ? "لا توجد نتائج مطابقة" : "لا يوجد مشتركون بعد. ابدأ بإضافة أول مشترك.", "users"));
       return;
     }
     const table = window.matchMedia("(min-width: 1024px)").matches;
     if (table) {
       this.#list.append(h("div", { class: "ctable" },
-        h("div", { class: "ctable__head" }, ["#", "الاسم", "الجوال", "آخر قراءة", "الحالة", "الالتزام", "الرصيد"].map((t) => h("span", { text: t }))),
+        h("div", { class: "ctable__head" }, ["#", "الاسم", "الجوال", "قراءة الدورة", "الحالة", "الالتزام", "الرصيد"].map((t) => h("span", { text: t }))),
         h("div", { class: "ctable__body" })));
     }
     this.#more();
@@ -168,26 +168,24 @@ export class CustomersView {
   }
 
   #card(c) {
-    const comp = COMPLIANCE[c.compliance];
     return h("a", { class: `ccard ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
       h("div", { class: "ccard__main" },
         h("div", { class: "ccard__title" },
-          h("strong", { text: c.name }), c.is_special && h("span", { class: "star", text: "⭐", attrs: { title: "استثنائي" } }),
-          comp && h("span", { class: "compliance", text: comp.dot, attrs: { title: comp.label } })),
+          h("strong", { text: c.name }), c.is_special && starMark(),
+          complianceMark(c.compliance, { withLabel: false })),
         h("span", { class: "muted", text: `#${c.account_no}${c.phone ? " · " + c.phone : ""}` }),
-        h("span", { class: "muted ccard__reading", text: c.read_this_cycle ? `قراءة هالدورة ${Fmt.num(c.current_value)} · فاتورة ${Fmt.money(c.current_invoice)}` : "⏳ ما انقرا هالدورة" })),
+        h("span", { class: "muted ccard__reading", text: c.read_this_cycle ? `تمت القراءة: ${Fmt.num(c.current_value)} · الفاتورة ${Fmt.money(c.current_invoice)}` : "لم تتم القراءة" })),
       h("div", { class: "ccard__side" }, balanceText(c.balance), statusBadge(c)));
   }
 
   #row(c) {
-    const comp = COMPLIANCE[c.compliance];
     return h("a", { class: `ctable__row ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
       h("span", { class: "muted", text: String(c.account_no) }),
-      h("span", { class: "ctable__name" }, h("strong", { text: c.name }), c.is_special && h("span", { class: "star", text: "⭐" })),
+      h("span", { class: "ctable__name" }, h("strong", { text: c.name }), c.is_special && starMark()),
       h("span", { class: "ltr", text: c.phone || "—" }),
-      h("span", { text: c.read_this_cycle ? Fmt.num(c.current_value) : "⏳" }),
+      h("span", { class: c.read_this_cycle ? "" : "muted", text: c.read_this_cycle ? Fmt.num(c.current_value) : "لم تتم" }),
       h("span", {}, statusBadge(c)),
-      h("span", { text: comp ? `${comp.dot} ${comp.label}` : "—" }),
+      h("span", {}, complianceMark(c.compliance) ?? "—"),
       h("span", {}, balanceText(c.balance)));
   }
 
@@ -203,7 +201,7 @@ export class CustomersView {
 
   #bulkRemind() {
     const targets = this.#results.filter((c) => c.balance > 0 && c.phone);
-    if (!targets.length) return import("../ui/components.js").then(({ Toast }) => Toast.error("ما في زبائن عليهم دين بهالنتيجة"));
+    if (!targets.length) return import("../ui/components.js").then(({ Toast }) => Toast.error("لا يوجد في هذه النتائج مشتركون عليهم مستحقات"));
     sendReminders(this.#app, targets);
   }
 

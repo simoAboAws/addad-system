@@ -36,27 +36,27 @@ export class Api {
     if (!error) return null;
     const msg = error.message ?? String(error);
     const network = NETWORK_RE.test(msg) || (typeof navigator !== "undefined" && navigator.onLine === false);
-    if (network) return new ApiError("ما في اتصال بالإنترنت", { network: true });
+    if (network) return new ApiError("لا يوجد اتصال بالإنترنت", { network: true });
     if (/JWT|jwt expired|refresh token/i.test(msg) || status === 401) {
-      return new ApiError("انتهت الجلسة، سجّل الدخول من جديد", { code: "auth", status: 401 });
+      return new ApiError("انتهت الجلسة. يُرجى تسجيل الدخول مجدداً", { code: "auth", status: 401 });
     }
     if (error.code === "42501" || /permission denied/i.test(msg)) {
-      return new ApiError("ما عندك صلاحية لهالعملية", { code: "forbidden", status });
+      return new ApiError("ليس لديك صلاحية لتنفيذ هذه العملية", { code: "forbidden", status });
     }
     return new ApiError(msg, { code: error.hint || error.code || null, status });
   }
 
   /** بدون نت: فشل فوري بدل ما الطلب يعلق (supabase-js بيستنّى تجديد التوكن) */
   static #offline() {
-    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ApiError("ما في اتصال بالإنترنت", { network: true });
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ApiError("لا يوجد اتصال بالإنترنت", { network: true });
   }
 
   // ---------- الدخول ----------
   async signIn(username, password) {
     const { data, error } = await this.#sb.auth.signInWithPassword({ email: Api.usernameToEmail(username), password });
     if (error) {
-      if (NETWORK_RE.test(error.message)) throw new ApiError("ما في اتصال بالإنترنت", { network: true });
-      throw new ApiError("اسم المستخدم أو كلمة المرور غلط", { code: "invalid_credentials" });
+      if (NETWORK_RE.test(error.message)) throw new ApiError("لا يوجد اتصال بالإنترنت", { network: true });
+      throw new ApiError("اسم المستخدم أو كلمة المرور غير صحيحة", { code: "invalid_credentials" });
     }
     return data.session;
   }
@@ -162,7 +162,7 @@ export class Api {
         const j = await res.error.context?.json?.();
         if (j?.error) msg = j.error;
       } catch { /* الرد مش JSON */ }
-      if (/Failed to send a request|fetch/i.test(msg)) throw new ApiError("ما في اتصال بالإنترنت أو الدالة غير منشورة", { network: true });
+      if (/Failed to send a request|fetch/i.test(msg)) throw new ApiError("لا يوجد اتصال بالإنترنت، أو أن الخدمة غير متاحة حالياً", { network: true });
       throw new ApiError(msg, { status: res.error.context?.status ?? 0 });
     }
     return res.data;

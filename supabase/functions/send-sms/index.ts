@@ -22,7 +22,7 @@ const TWEETSMS_ERRORS: Record<string, string> = {
   "-2": "رقم المستلم غير صحيح",
   "-999": "فشل عند مزوّد الرسائل",
   "-100": "معاملات ناقصة بالطلب",
-  "-110": "مفتاح API (أو اسم المستخدم/كلمة المرور) غلط",
+  "-110": "مفتاح API (أو اسم المستخدم/كلمة المرور) غير صحيح",
   "-113": "الرصيد غير كافٍ",
   "-114": "الإرسال من الموقع متوقف مؤقتاً",
   "-115": "اسم المرسل غير متاح",
@@ -54,7 +54,7 @@ class TweetSmsProvider {
     const to = TweetSmsProvider.normalizePhone(phone);
     if (to.length < 11) return { ok: false, error: "رقم الجوال غير صحيح" };
     if (this.#dryRun) {
-      return to.endsWith("0000") ? { ok: false, error: "تجربة: رقم مرفوض" } : { ok: true, id: "dry-" + crypto.randomUUID().slice(0, 8) };
+      return to.endsWith("0000") ? { ok: false, error: "وضع التجربة: رقم مرفوض" } : { ok: true, id: "dry-" + crypto.randomUUID().slice(0, 8) };
     }
     const url = new URL(TweetSmsProvider.BASE);
     url.searchParams.set("comm", "sendsms");
@@ -145,16 +145,16 @@ class SmsService {
   async authenticate(authHeader: string | null) {
     const token = (authHeader ?? "").replace(/^Bearer\s+/i, "");
     const { data, error } = await this.#db.auth.getUser(token);
-    if (error || !data?.user) throw new HttpError(401, "الجلسة منتهية، سجّل الدخول من جديد");
+    if (error || !data?.user) throw new HttpError(401, "انتهت الجلسة. يُرجى تسجيل الدخول مجدداً");
     const { data: p } = await this.#db.from("profiles").select("id, role, company_id, permissions, active")
       .eq("id", data.user.id).maybeSingle();
-    if (!p?.active) throw new HttpError(403, "الحساب موقوف");
+    if (!p?.active) throw new HttpError(403, "هذا الحساب موقوف");
     // مطوّر المنصة بيقدر يفحص ربط أي شركة (بدون إرسال)
     if (p.role === "platform_admin") { this.#caller = p; return; }
     if (!p.company_id) throw new HttpError(403, "الحساب غير مرتبط بشركة");
     const { data: co } = await this.#db.from("companies").select("status, expires_at").eq("id", p.company_id).single();
     if (co?.status !== "active" || (co.expires_at && co.expires_at < new Date().toISOString().slice(0, 10))) {
-      throw new HttpError(403, "انتهى اشتراك الشركة: الإرسال موقوف");
+      throw new HttpError(403, "انتهى اشتراك الشركة، وتم إيقاف الإرسال");
     }
     this.#caller = p;
   }
@@ -162,7 +162,7 @@ class SmsService {
   get #isAdmin() { return this.#caller!.role === "company_admin"; }
 
   #requireCompany() {
-    if (!this.#caller!.company_id) throw new HttpError(403, "هالعملية لحسابات الشركات");
+    if (!this.#caller!.company_id) throw new HttpError(403, "هذه العملية متاحة لحسابات الشركات فقط");
   }
 
   async #provider() {
@@ -170,20 +170,20 @@ class SmsService {
     const { data: s } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender")
       .eq("company_id", this.#caller!.company_id).maybeSingle();
     const dry = Deno.env.get("SMS_DRY_RUN") === "1";
-    if (!dry && !s?.sms_api_key) throw new HttpError(400, "الرسائل غير مربوطة. تواصل مع مطوّر المنصة");
+    if (!dry && !s?.sms_api_key) throw new HttpError(400, "خدمة الرسائل غير مفعّلة. يُرجى التواصل مع مطوّر المنصة");
     return new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry);
   }
 
   async send(ids: string[]) {
     if (!Array.isArray(ids) || ids.length === 0) return { status: "ok", sent: 0, failed: 0 };
-    if (ids.length > 1000) throw new HttpError(400, "عدد كبير، قسّم الإرسال");
+    if (ids.length > 1000) throw new HttpError(400, "العدد كبير، يُرجى تقسيم الإرسال على دفعات");
     const provider = await this.#provider();
 
     // حجز الرسائل (pending/failed → sending) عشان ما تنبعت مرتين
     let q = this.#db.from("messages").update({ status: "sending" })
       .in("id", ids).eq("company_id", this.#caller!.company_id).in("status", ["pending", "failed"]);
     if (!this.#isAdmin) {
-      if (!this.#caller!.permissions?.payments) throw new HttpError(403, "الإرسال للمدير فقط");
+      if (!this.#caller!.permissions?.payments) throw new HttpError(403, "الإرسال متاح للمدير فقط");
       q = q.eq("kind", "receipt");
     }
     const { data: msgs, error } = await q.select("id, phone, body, attempts, cycle_id, kind, customer_id");
@@ -210,8 +210,8 @@ class SmsService {
     const cid = this.#caller!.company_id;
     if (failed > 0) {
       await this.#db.from("notifications").insert({
-        company_id: cid, kind: "sms_failed", title: `فشل إرسال ${failed} رسالة`,
-        body: "افتح مركز الرسائل وأعد إرسال الفاشلة", data: {},
+        company_id: cid, kind: "sms_failed", title: `تعذّر إرسال ${failed} رسالة`,
+        body: "يُرجى فتح مركز الرسائل وإعادة إرسال الرسائل الفاشلة", data: {},
       });
     }
     // الدورة صارت «مرسلة» إذا كل رسائل القراءات انبعتت
@@ -227,14 +227,14 @@ class SmsService {
   }
 
   async balance() {
-    if (!this.#isAdmin) throw new HttpError(403, "للمدير فقط");
+    if (!this.#isAdmin) throw new HttpError(403, "هذه العملية متاحة للمدير فقط");
     const provider = await this.#provider();
     return { status: "ok", balance: await provider.balance() };
   }
 
   /** تحديث حالة التسليم للرسائل المرسلة بآخر 7 أيام */
   async dlr() {
-    if (!this.#isAdmin) throw new HttpError(403, "للمدير فقط");
+    if (!this.#isAdmin) throw new HttpError(403, "هذه العملية متاحة للمدير فقط");
     const provider = await this.#provider();
     const since = new Date(Date.now() - 7 * 86400000);
     const { data: msgs, error } = await this.#db.from("messages").select("id, provider_id, sent_at, dlr_status")
@@ -256,8 +256,8 @@ class SmsService {
       if (!a || !a.dlr_status || a.dlr_status === "pending" || a.dlr_status === m.dlr_status) continue;
       const patch: Record<string, unknown> = { dlr_status: a.dlr_status, dlr_at: new Date().toISOString() };
       if (a.dlr_status === "delivered") { patch.status = "delivered"; counts.delivered++; }
-      else if (a.dlr_status === "undelivered") { patch.status = "failed"; patch.error = "لم تصل للجوال"; counts.undelivered++; }
-      else if (a.dlr_status === "phone_off") { patch.error = "الجوال مطفي (بتوصل لما ينفتح)"; counts.phone_off++; }
+      else if (a.dlr_status === "undelivered") { patch.status = "failed"; patch.error = "لم تُسلَّم إلى الجوال"; counts.undelivered++; }
+      else if (a.dlr_status === "phone_off") { patch.error = "الجوال مغلق (ستُسلَّم عند تشغيله)"; counts.phone_off++; }
       await this.#db.from("messages").update(patch).eq("id", m.id);
     }
     return { status: "ok", checked: msgs.length, ...counts };
@@ -265,20 +265,20 @@ class SmsService {
 
   /** رسالة تجربة لرقم واحد (لمطوّر المنصة فقط). بدون رصيد بترجع -113 = المفتاح صحيح */
   async testSend(companyId?: string, phone?: string) {
-    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "لمطوّر المنصة فقط");
-    if (!companyId || !phone) throw new HttpError(400, "حدد الشركة والرقم");
+    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "هذه العملية متاحة لمطوّر المنصة فقط");
+    if (!companyId || !phone) throw new HttpError(400, "يُرجى تحديد الشركة ورقم الجوال");
     const { data: s } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender").eq("company_id", companyId).maybeSingle();
     const dry = Deno.env.get("SMS_DRY_RUN") === "1";
-    if (!dry && !s?.sms_api_key) throw new HttpError(400, "ما في مفتاح محفوظ لهالشركة");
-    const r = await new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry).send(phone, "رسالة تجربة من عدّاد ✅");
+    if (!dry && !s?.sms_api_key) throw new HttpError(400, "لا يوجد مفتاح محفوظ لهذه الشركة");
+    const r = await new TweetSmsProvider(s?.sms_api_key ?? "", s?.sms_sender ?? "", dry).send(phone, "رسالة تجريبية من منصة عدّاد");
     return { status: "ok", sent: r.ok, id: r.id ?? null, error: r.error ?? null, to: TweetSmsProvider.normalizePhone(phone) };
   }
 
   /** فحص الربط (لمطوّر المنصة فقط) خطوة بخطوة: الدالة شغّالة ← المفتاح محفوظ بالقاعدة ← tweetsms رد */
   async test(companyId?: string) {
-    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "فحص الربط لمطوّر المنصة فقط");
+    if (this.#caller!.role !== "platform_admin") throw new HttpError(403, "فحص الربط متاح لمطوّر المنصة فقط");
     const cid = companyId ?? null;
-    if (!cid) throw new HttpError(400, "حدد الشركة");
+    if (!cid) throw new HttpError(400, "يُرجى تحديد الشركة");
     const { data: s, error } = await this.#db.from("company_secrets").select("sms_api_key, sms_sender, updated_at")
       .eq("company_id", cid).maybeSingle();
     if (error) return { status: "ok", function_ok: true, db_ok: false, db_error: error.message };

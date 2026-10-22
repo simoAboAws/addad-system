@@ -47,7 +47,7 @@ class App {
     try {
       this.api = new Api();
     } catch (e) {
-      mount(this.root, h("div", { class: "fatal" }, h("p", { text: "تعذّر تحميل التطبيق. تأكد من الاتصال وحدّث الصفحة." })));
+      mount(this.root, h("div", { class: "fatal" }, h("p", { text: "تعذّر تحميل التطبيق. يُرجى التحقق من الاتصال بالإنترنت ثم إعادة تحميل الصفحة." })));
       return;
     }
     this.store = new Store(this.api, this.db);
@@ -100,14 +100,14 @@ class App {
         if (e.code === "auth") { await this.logout(); Toast.error(e.message); return; }
         if (!hasCache) {
           mount(this.root, h("div", { class: "fatal" },
-            h("p", { text: e.network ? "ما في اتصال بالإنترنت. أول دخول لازم يكون مع نت." : `تعذّر تحميل بيانات الحساب: ${e.message}` }),
+            h("p", { text: e.network ? "لا يوجد اتصال بالإنترنت. يتطلب تسجيل الدخول لأول مرة اتصالاً بالإنترنت." : `تعذّر تحميل بيانات الحساب: ${e.message}` }),
             h("button", { class: "btn btn--primary", text: "إعادة المحاولة", on: { click: () => location.reload() } }),
             h("button", { class: "btn btn--ghost", text: "تسجيل الخروج", on: { click: () => this.logout() } })));
           return;
         }
       }
     }
-    if (!this.store.profile?.active) { await this.logout(); Toast.error("الحساب موقوف"); return; }
+    if (!this.store.profile?.active) { await this.logout(); Toast.error("هذا الحساب موقوف. يُرجى التواصل مع مدير الشركة."); return; }
     await gate;
     this.#mountShell(fresh);
   }
@@ -115,7 +115,7 @@ class App {
   async #backgroundRefresh() {
     try {
       await this.#refresh();
-      if (!this.store.profile?.active) { await this.logout(); Toast.error("الحساب موقوف"); }
+      if (!this.store.profile?.active) { await this.logout(); Toast.error("هذا الحساب موقوف. يُرجى التواصل مع مدير الشركة."); }
     } catch (e) {
       if (e.code === "auth") { await this.logout(); Toast.error(e.message); }
       // غير هيك (ما في نت مثلاً): بنكمّل بالبيانات المحفوظة، والشارة بتبيّن إنه مش متزامن
@@ -129,7 +129,7 @@ class App {
     } catch (e) {
       if (e.code !== "auth") throw e;
       const s = await this.api.recoverSession();
-      if (s === "offline") throw Object.assign(new Error("ما في نت"), { network: true });
+      if (s === "offline") throw Object.assign(new Error("لا يوجد اتصال بالإنترنت"), { network: true });
       if (s === "invalid") throw e;
       await this.store.refresh();
     }
@@ -184,13 +184,13 @@ class App {
     r.add("/", show(DashboardView, "الرئيسية", () => s.isAdmin || (r.go(this.homePath(), { replace: true }), false)))
       .add("/round", show(RoundView, "جولة القراءات", company))
       .add("/round/:id", show(RoundView, "جولة القراءات", company))
-      .add("/customers", show(CustomersView, "الزبائن", () => s.isAdmin || s.can("customers") || s.can("payments")))
-      .add("/customer/:id", show(CustomersView, "الزبائن", () => s.isAdmin || s.can("customers") || s.can("payments")))
+      .add("/customers", show(CustomersView, "المشتركون", () => s.isAdmin || s.can("customers") || s.can("payments")))
+      .add("/customer/:id", show(CustomersView, "المشتركون", () => s.isAdmin || s.can("customers") || s.can("payments")))
       .add("/messages", show(MessagesView, "مركز الرسائل", admin))
       .add("/reports", show(ReportsView, "التقارير", () => s.isAdmin || s.can("export")))
       .add("/settings", show(SettingsView, "الإعدادات", admin))
       .add("/cashbox", show(CashboxView, "صندوق الدورة", admin))
-      .add("/staff", show(StaffView, "الموظفين", admin))
+      .add("/staff", show(StaffView, "الموظفون", admin))
       .add("/notifications", show(NotificationsView, "الإشعارات", admin))
       .add("/expenses", show(ExpensesView, "المصاريف", () => s.isAdmin && s.features.expenses))
       .add("/loss", show(LossView, "كشف الفاقد", () => s.isAdmin && s.features.loss))
@@ -202,7 +202,7 @@ class App {
   #wireOutbox() {
     this.outbox.addEventListener("synced", async ({ detail: { item, result } }) => {
       if (result?.status === "conflict") {
-        Toast.show(`تعارض بقراءة ${item.label}: القراءة المسجّلة ${result.reading.value}. انبعت للمدير يراجعها.`, { type: "warn", timeout: 7000 });
+        Toast.show(`تعارض في ${item.label}: القراءة المسجّلة ${result.reading.value}. أُحيلت إلى المدير لمراجعتها.`, { type: "warn", timeout: 7000 });
       }
       if (item.customer_id) this.store.refreshCustomer(item.customer_id).catch(() => {});
     });
@@ -226,8 +226,8 @@ class App {
     if (this.outbox.pendingCount > 0) {
       const { Modal } = await import("./ui/components.js");
       const ok = await Modal.confirm({
-        title: "في عمليات ما تزامنت",
-        text: `في ${this.outbox.pendingCount} عملية لسا ما وصلت للسيرفر. إذا طلعت هلأ رح يضلّوا محفوظين على هالجهاز ويتزامنوا لما ترجع تدخل بنفس الحساب.`,
+        title: "توجد عمليات غير مُزامَنة",
+        text: `توجد ${this.outbox.pendingCount} عملية لم تصل إلى الخادم بعد. عند تسجيل الخروج ستبقى محفوظة على هذا الجهاز، وتتم مزامنتها عند تسجيل الدخول مجدداً بالحساب نفسه.`,
         confirmText: "تسجيل الخروج", danger: true,
       });
       if (!ok) return;
@@ -258,7 +258,7 @@ class App {
         const w = reg.installing;
         w?.addEventListener("statechange", () => {
           if (w.state === "installed" && navigator.serviceWorker.controller) {
-            Toast.show("في نسخة جديدة من عدّاد", { timeout: 0, action: { label: "تحديث", run: () => location.reload() } });
+            Toast.show("يتوفر إصدار جديد من عدّاد", { timeout: 0, action: { label: "تحديث", run: () => location.reload() } });
           }
         });
       });

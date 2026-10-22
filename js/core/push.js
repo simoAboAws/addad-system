@@ -37,9 +37,9 @@ export class PushClient {
   }
 
   async enable() {
-    if (!PushClient.supported) throw new Error("المتصفح هاد ما بيدعم إشعارات الجوال");
+    if (!PushClient.supported) throw new Error("هذا المتصفح لا يدعم إشعارات الجوال");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error("لازم توافق على الإشعارات من المتصفح");
+    if (perm !== "granted") throw new Error("يجب السماح بالإشعارات من إعدادات المتصفح");
     const { public_key: key } = await this.#api.invoke("push-notify", { action: "vapid" });
     const reg = await this.#registration();
     let sub = await reg.pushManager.getSubscription();

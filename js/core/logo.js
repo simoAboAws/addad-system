@@ -5,7 +5,7 @@ const MAX = 256;
 export class Logo {
   /** @returns {Promise<string>} data:image/png أو jpeg */
   static async fromFile(file) {
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("اختار صورة PNG أو JPG");
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("يُرجى اختيار صورة بصيغة PNG أو JPG");
     const url = URL.createObjectURL(file);
     try {
       const img = await Logo.load(url);

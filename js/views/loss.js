@@ -13,7 +13,7 @@ export class LossView {
     this.#body = h("div", {}, h("div", { class: "center-pad" }, spinner()));
     this.#el = h("div", { class: "page" },
       h("section", { class: "card" }, sectionTitle("كشف الفاقد"),
-        h("p", { class: "muted small", text: "سجّل قراءة العداد الرئيسي للمولد مع كل دورة. الفرق بين استهلاك المولد ومجموع عدادات الزبائن = الفاقد (تسريب، خطأ، أو سرقة)." }),
+        h("p", { class: "muted small", text: "سجّل قراءة العداد الرئيسي للمولد في كل دورة. يمثّل الفرق بين إنتاج المولد ومجموع استهلاك عدادات المشتركين الفاقدَ (تسرّب أو خطأ أو استجرار غير مشروع)." }),
         this.#body));
     this.#load();
   }
@@ -49,15 +49,15 @@ export class LossView {
         if (!Number.isFinite(v) || v < 0) { Toast.error("القراءة غير صحيحة"); return; }
         try {
           await api.client.from("main_meter_readings").upsert({ company_id: cid, cycle_id: cur.id, value: v }, { onConflict: "cycle_id" }).throwOnError();
-          Toast.ok("انحفظت"); this.#load();
+          Toast.ok("تم الحفظ"); this.#load();
         } catch (e) { Toast.error(e.message); }
       }));
 
       mount(this.#body,
-        cur && h("div", { class: "row-actions" }, field(`العداد الرئيسي · دورة ${cur.number}`, val), save),
-        !rows.length ? emptyState("لسا ما في دورات", "activity") :
+        cur && h("div", { class: "row-actions" }, field(`العداد الرئيسي · الدورة ${cur.number}`, val), save),
+        !rows.length ? emptyState("لا توجد دورات بعد", "activity") :
           h("div", { class: "loss-table" },
-            h("div", { class: "loss-table__head" }, ["الدورة", "العداد الرئيسي", "إنتاج المولد", "مجموع الزبائن", "الفاقد"].map((t) => h("span", { text: t }))),
+            h("div", { class: "loss-table__head" }, ["الدورة", "العداد الرئيسي", "إنتاج المولد", "استهلاك المشتركين", "الفاقد"].map((t) => h("span", { text: t }))),
             rows.map((r) => {
               const pct = r.gen ? Math.round((r.loss / r.gen) * 100) : null;
               return h("div", { class: "loss-table__row" },
@@ -66,7 +66,7 @@ export class LossView {
                 h("strong", { class: pct !== null && pct > 10 ? "text-danger" : "", text: r.loss === null ? "—" : `${Fmt.num(Math.round(r.loss * 10) / 10)} (${pct}%)` }));
             })));
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));
+      mount(this.#body, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
     }
   }
 }

@@ -26,28 +26,28 @@ export class SettingsView {
 
   #render() {
     const s = this.#app.store.state.settings;
-    if (!s) { mount(this.#el, h("p", { text: "الإعدادات غير محمّلة" })); return; }
+    if (!s) { mount(this.#el, h("p", { text: "لم يتم تحميل الإعدادات" })); return; }
     const num = (name, value, hint = null) => field(LABELS[name], input({ name, value: Fmt.plain(value), inputmode: "decimal", dir: "ltr" }), { hint });
 
     const prices = h("form", { class: "form-grid" },
       num("price_general", s.price_general),
-      num("price_special", s.price_special, "للزبائن المعلّمين ⭐"),
-      num("min_kwh", s.min_kwh ?? 0.7, "مثلاً 0.7 كيلو = 700 واط"),
-      num("min_amount", s.min_amount ?? 25, "الزبون بيدفعه إذا استهلاكه بالحد أو أقل"),
-      num("new_sub_fee", s.new_sub_fee, "مرة وحدة عند إضافة مشترك"));
+      num("price_special", s.price_special, "للمشتركين المصنّفين «استثنائي»"),
+      num("min_kwh", s.min_kwh ?? 0.7, "مثال: 0.7 كيلو = 700 واط"),
+      num("min_amount", s.min_amount ?? 25, "يدفعه المشترك إذا كان استهلاكه ضمن الحد الأدنى أو أقل"),
+      num("new_sub_fee", s.new_sub_fee, "تُستوفى مرة واحدة عند إضافة مشترك"));
     const minLine = h("p", { class: "callout" });
     const updMin = () => {
       const d = formData(prices);
       const k = Number(Fmt.digits(d.min_kwh)), m = Number(Fmt.digits(d.min_amount)), pr = Number(Fmt.digits(d.price_general));
       const ex = Math.round((k + 1) * pr * 100) / 100;
-      minLine.textContent = `استهلاك ${Fmt.num(k)} كيلو أو أقل ← ${Fmt.money(Math.ceil(m - 0.5))} ثابت. أكثر من هيك ← الاستهلاك × ${Fmt.num(pr)} ₪ (مثلاً ${Fmt.num(k + 1)} كيلو = ${Fmt.money(ex)} ← ${Fmt.money(Math.ceil(ex - 0.5))}). التقريب: 0.50 بينزل و0.51 بيطلع.`;
+      minLine.textContent = `استهلاك ${Fmt.num(k)} كيلو أو أقل: مبلغ ثابت ${Fmt.money(Math.ceil(m - 0.5))}. ما زاد على ذلك: الاستهلاك × ${Fmt.num(pr)} ₪ (مثال: ${Fmt.num(k + 1)} كيلو = ${Fmt.money(ex)}، وبعد التقريب ${Fmt.money(Math.ceil(ex - 0.5))}). قاعدة التقريب: 0.50 فأقل يُحذف، و0.51 فأكثر يُقرَّب إلى شيكل كامل.`;
     };
     prices.addEventListener("input", updMin);
     updMin();
 
     const transfer = h("form", { class: "form-grid" },
-      field("رقم التحويل", input({ name: "transfer_number", value: s.transfer_number, inputmode: "tel", dir: "ltr" }), { hint: "بيظهر بالرسالة مكان {رقم_التحويل}" }),
-      field("نص الحسابات", input({ name: "transfer_label", value: s.transfer_label }), { hint: "مثلاً: جوال باي/بال باي" }));
+      field("رقم التحويل", input({ name: "transfer_number", value: s.transfer_number, inputmode: "tel", dir: "ltr" }), { hint: "يظهر في الرسالة مكان {رقم_التحويل}" }),
+      field("وسائل الدفع", input({ name: "transfer_label", value: s.transfer_label }), { hint: "مثال: جوال باي/بال باي" }));
 
     const tpl = (name, label, vars) => {
       const ta = h("textarea", { class: "input input--mono", name, value: s[name], attrs: { rows: 4 } });
@@ -56,7 +56,7 @@ export class SettingsView {
       const upd = () => {
         const sample = Sms.render(ta.value, SAMPLE(transfer.querySelector('[name="transfer_number"]').value));
         const i = Sms.info(sample);
-        mount(info, h("strong", { class: i.parts > 2 ? "text-danger" : "", text: `${i.parts} رسالة` }), h("span", { class: "muted", text: ` · ${i.len} حرف (العربي: 70 لرسالة وحدة، 67 لكل جزء)` }));
+        mount(info, h("strong", { class: i.parts > 2 ? "text-danger" : "", text: `${i.parts} رسالة` }), h("span", { class: "muted", text: ` · ${i.len} حرف (بالعربية: 70 حرفاً للرسالة الواحدة، و67 لكل جزء)` }));
         prev.textContent = sample;
       };
       ta.addEventListener("input", upd);
@@ -68,18 +68,18 @@ export class SettingsView {
     };
     const templates = h("form", { class: "stack" },
       tpl("sms_template", "قالب رسالة القراءة", Sms.VARS),
-      h("p", { class: "muted small", text: "السطر اللي فيه {الدين_السابق} بينحذف تلقائياً إذا ما في دين." }),
+      h("p", { class: "muted small", text: "يُحذف السطر الذي يتضمن {الدين_السابق} تلقائياً في حال عدم وجود دين سابق." }),
       tpl("reminder_template", "قالب التذكير", ["المجموع", "رقم_التحويل", "الاسم", "رقم_الحساب"]),
-      tpl("receipt_template", "قالب وصل الدفع", ["المبلغ", "المتبقي", "الاسم"]),
-      toggle("receipt_sms", s.receipt_sms, "إرسال وصل SMS تلقائياً مع كل دفعة"));
+      tpl("receipt_template", "قالب إيصال الدفع", ["المبلغ", "المتبقي", "الاسم"]),
+      toggle("receipt_sms", s.receipt_sms, "إرسال إيصال SMS تلقائياً مع كل دفعة"));
 
     const cycle = h("form", { class: "form-grid" },
       field("يوم القراءة", select("reading_weekday", Fmt.DAYS.map((d, i) => [i, d]), s.reading_weekday)),
-      field("مهلة السداد (ساعات)", input({ name: "grace_hours", value: s.grace_hours, inputmode: "numeric", dir: "ltr" }), { hint: "من لحظة إرسال الرسالة" }),
-      field("تنبيه الاستهلاك الغريب (أضعاف المعدّل)", input({ name: "abnormal_factor", value: Fmt.plain(s.abnormal_factor), inputmode: "decimal", dir: "ltr" })));
+      field("مهلة السداد (ساعات)", input({ name: "grace_hours", value: s.grace_hours, inputmode: "numeric", dir: "ltr" }), { hint: "تبدأ من لحظة إرسال الرسالة" }),
+      field("تنبيه الاستهلاك غير المعتاد (أضعاف المتوسط)", input({ name: "abnormal_factor", value: Fmt.plain(s.abnormal_factor), inputmode: "decimal", dir: "ltr" })));
 
     const features = h("form", { class: "stack" },
-      toggle("f_loss", s.features?.loss, "كشف الفاقد (العداد الرئيسي مقابل عدادات الزبائن)"),
+      toggle("f_loss", s.features?.loss, "كشف الفاقد (العداد الرئيسي مقابل عدادات المشتركين)"),
       toggle("f_expenses", s.features?.expenses, "المصاريف وتقرير الربح الصافي"));
 
     const save = h("button", { class: "btn btn--primary btn--lg", text: "حفظ الإعدادات", disabled: !this.#app.store.writable });
@@ -87,7 +87,7 @@ export class SettingsView {
       const d = { ...formData(prices), ...formData(transfer), ...formData(templates), ...formData(cycle), ...formData(features) };
       const n = (k) => Number(Fmt.digits(d[k]));
       for (const k of ["price_general", "price_special", "min_kwh", "min_amount", "new_sub_fee", "grace_hours", "abnormal_factor"]) {
-        if (!Number.isFinite(n(k)) || n(k) < 0) { Toast.error(`قيمة غير صحيحة: ${LABELS[k] ?? k}`); return; }
+        if (!Number.isFinite(n(k)) || n(k) < 0) { Toast.error(`قيمة غير صحيحة في حقل: ${LABELS[k] ?? k}`); return; }
       }
       const payload = {
         price_general: n("price_general"), price_special: n("price_special"), min_kwh: n("min_kwh"),
@@ -100,7 +100,7 @@ export class SettingsView {
         const r = await this.#app.api.rpc("update_settings", { p: payload });
         const featuresChanged = JSON.stringify(r.settings.features) !== JSON.stringify(s.features);
         await this.#app.store.setState({ settings: r.settings });
-        Toast.ok("انحفظت الإعدادات. تغيير الأسعار بيأثر على القراءات الجديدة بس.");
+        Toast.ok("تم حفظ الإعدادات. يسري تغيير الأسعار على القراءات الجديدة فقط.");
         // القائمة الجانبية بتتحدث لو تغيرت الميزات
         if (featuresChanged) this.#app.remountShell();
       } catch (e) { Toast.error(e.message); }
@@ -109,7 +109,7 @@ export class SettingsView {
     mount(this.#el,
       this.#logoCard(),
       h("section", { class: "card" }, sectionTitle("الأسعار"), prices, minLine,
-        h("p", { class: "muted small", text: "أي تغيير بالأسعار بينحفظ بالسجل التاريخي، والفواتير القديمة ما بتتأثر." })),
+        h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." })),
       h("section", { class: "card" }, sectionTitle("التحويل"), transfer),
       h("section", { class: "card" }, sectionTitle("الرسائل"), templates),
       h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle),
@@ -120,7 +120,7 @@ export class SettingsView {
 
 export function logoEditor(app, companyId, current, onChange) {
   const preview = h("div", { class: "logo-preview" });
-  const draw = (src) => mount(preview, src ? h("img", { src, alt: "الشعار" }) : h("span", { class: "muted small", text: "ما في شعار" }));
+  const draw = (src) => mount(preview, src ? h("img", { src, alt: "الشعار" }) : h("span", { class: "muted small", text: "لا يوجد شعار" }));
   draw(current);
   const save = async (data) => {
     await app.api.rpc("set_company_logo", { p_company: companyId, p_logo: data });
@@ -129,17 +129,17 @@ export function logoEditor(app, companyId, current, onChange) {
   };
   const up = h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "رفع شعار" });
   up.addEventListener("click", () => busy(up, async () => {
-    try { const d = await Logo.pick(); if (d) { await save(d); Toast.ok("انحفظ الشعار"); } } catch (e) { Toast.error(e.message); }
+    try { const d = await Logo.pick(); if (d) { await save(d); Toast.ok("تم حفظ الشعار"); } } catch (e) { Toast.error(e.message); }
   }));
   const del = h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "حذف" });
-  del.addEventListener("click", () => busy(del, async () => { try { await save(null); Toast.ok("انحذف الشعار"); } catch (e) { Toast.error(e.message); } }));
+  del.addEventListener("click", () => busy(del, async () => { try { await save(null); Toast.ok("تم حذف الشعار"); } catch (e) { Toast.error(e.message); } }));
   return h("div", { class: "logo-editor" }, preview, h("div", { class: "row-actions" }, up, del),
-    h("p", { class: "muted small", text: "بيظهر بأعلى التطبيق وبكشف الحساب والتقارير. ما بيظهر بالرسائل." }));
+    h("p", { class: "muted small", text: "يظهر أعلى التطبيق وفي كشوف الحساب والتقارير، ولا يظهر في الرسائل النصية." }));
 }
 
 const LABELS = {
   price_general: "سعر الكيلو العام (₪)", price_special: "سعر الكيلو الاستثنائي (₪)", min_kwh: "حد الاستهلاك الأدنى (كيلو)",
-  min_amount: "مبلغ الحد الأدنى (₪)", new_sub_fee: "رسوم اشتراك جديد (₪)", grace_hours: "مهلة السداد", abnormal_factor: "الاستهلاك الغريب",
+  min_amount: "مبلغ الحد الأدنى (₪)", new_sub_fee: "رسوم اشتراك جديد (₪)", grace_hours: "مهلة السداد", abnormal_factor: "الاستهلاك غير المعتاد",
 };
 
 const SAMPLE = (transfer) => ({

@@ -5,7 +5,7 @@ import { Modal, Toast, field, input, toggle, formData, busy, emptyState, section
 export const PERMS = [
   ["readings", "إدخال القراءات"],
   ["payments", "تسجيل الدفعات"],
-  ["customers", "إضافة وتعديل الزبائن"],
+  ["customers", "إضافة المشتركين وتعديل بياناتهم"],
   ["export", "التصدير والتقارير"],
 ];
 
@@ -22,7 +22,7 @@ export class StaffView {
     this.#el = h("div", { class: "page" },
       h("section", { class: "card" },
         sectionTitle("حسابات الموظفين", app.store.writable && h("button", { class: "btn btn--primary btn--sm", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "موظف جديد" }))),
-        h("p", { class: "muted small", text: `باقتك: ${c?.max_staff ?? "?"} موظفين.` }),
+        h("p", { class: "muted small", text: `الحد الأقصى في باقتك: ${c?.max_staff ?? "?"} موظفين.` }),
         this.#list));
     this.#load();
   }
@@ -34,10 +34,10 @@ export class StaffView {
     try {
       this.#staff = await api.select("profiles", (q) => q.eq("company_id", store.profile.company_id).eq("role", "staff").order("created_at"));
     } catch (e) {
-      mount(this.#list, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));
+      mount(this.#list, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
       return;
     }
-    if (!this.#staff.length) { mount(this.#list, emptyState("ما في موظفين لسا", "userPlus")); return; }
+    if (!this.#staff.length) { mount(this.#list, emptyState("لا يوجد موظفون بعد", "userPlus")); return; }
     mount(this.#list, this.#staff.map((p) => this.#row(p)));
   }
 
@@ -49,7 +49,7 @@ export class StaffView {
         try {
           await this.#app.api.rpc("update_staff", { p_user: p.id, p: { permissions } });
           p.permissions = permissions;
-          Toast.ok("انحفظت الصلاحية");
+          Toast.ok("تم حفظ الصلاحية");
         } catch (err) { e.target.checked = !e.target.checked; Toast.error(err.message); }
       });
       return t;
@@ -63,13 +63,13 @@ export class StaffView {
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#resetPassword(p) } }, icon("key", 16), h("span", { text: "كلمة مرور جديدة" })),
         h("button", { class: `btn btn--sm ${p.active ? "btn--danger-ghost" : "btn--ok"}`, on: { click: (e) => busy(e.currentTarget, () => this.#setActive(p, !p.active)) } },
-          h("span", { text: p.active ? "إيقاف الحساب" : "تفعيل" }))));
+          h("span", { text: p.active ? "إيقاف الحساب" : "تفعيل الحساب" }))));
   }
 
   async #add() {
     const form = h("form", { class: "stack" },
       field("الاسم", input({ name: "full_name", placeholder: "مثال: سامي" })),
-      field("اسم المستخدم (للدخول)", input({ name: "username", dir: "ltr", placeholder: "sami" }), { hint: "حروف إنجليزية صغيرة وأرقام" }),
+      field("اسم المستخدم (للدخول)", input({ name: "username", dir: "ltr", placeholder: "sami" }), { hint: "أحرف إنجليزية صغيرة وأرقام" }),
       field("كلمة المرور", input({ name: "password", dir: "ltr", placeholder: "8 خانات على الأقل" })),
       h("div", { class: "perm-toggles" }, PERMS.map(([k, label]) => toggle(k, k === "readings", label))));
     const err = h("p", { class: "field__error" });
@@ -84,7 +84,7 @@ export class StaffView {
           permissions: Object.fromEntries(PERMS.map(([k]) => [k, !!d[k]])),
         });
         m.close(true);
-        Toast.ok(`انعمل حساب ${d.username}. الدخول باسم المستخدم وكلمة المرور.`);
+        Toast.ok(`تم إنشاء حساب ${d.username}. يتم تسجيل الدخول باسم المستخدم وكلمة المرور.`);
         this.#load();
       } catch (e) { err.textContent = e.message; }
     }));
@@ -97,14 +97,14 @@ export class StaffView {
     if (!pw) return;
     try {
       await this.#app.api.invoke("admin-users", { action: "reset_password", user_id: p.id, password: pw });
-      Toast.ok("تغيّرت كلمة المرور");
+      Toast.ok("تم تغيير كلمة المرور");
     } catch (e) { Toast.error(e.message); }
   }
 
   async #setActive(p, active) {
     try {
       await this.#app.api.rpc("update_staff", { p_user: p.id, p: { active } });
-      Toast.ok(active ? "انفعّل الحساب" : "انوقف الحساب");
+      Toast.ok(active ? "تم تفعيل الحساب" : "تم إيقاف الحساب");
       this.#load();
     } catch (e) { Toast.error(e.message); }
   }

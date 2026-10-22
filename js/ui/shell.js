@@ -35,14 +35,14 @@ export class Shell {
     }
     const items = [];
     if (s.isAdmin) items.push({ path: "/", label: "الرئيسية", icon: "home", bottom: true });
-    if (s.isAdmin || s.can("customers") || s.can("payments")) items.push({ path: "/customers", label: "الزبائن", icon: "users", bottom: true });
+    if (s.isAdmin || s.can("customers") || s.can("payments")) items.push({ path: "/customers", label: "المشتركون", icon: "users", bottom: true });
     // زر القراءة بنص الشريط السفلي (بدل الزر العائم)
-    items.push({ path: "/round", label: "قراءة", sideLabel: "القراءات", icon: "gauge", bottom: true, accent: true });
+    items.push({ path: "/round", label: "القراءة", sideLabel: "القراءات", icon: "gauge", bottom: true, accent: true });
     if (s.isAdmin) {
       items.push({ path: "/messages", label: "الرسائل", icon: "message", bottom: true });
       items.push({ path: "/cashbox", label: "الصندوق", icon: "wallet" });
       items.push({ path: "/reports", label: "التقارير", icon: "chart" });
-      items.push({ path: "/staff", label: "الموظفين", icon: "userPlus" });
+      items.push({ path: "/staff", label: "الموظفون", icon: "userPlus" });
       if (s.features.expenses) items.push({ path: "/expenses", label: "المصاريف", icon: "fuel" });
       if (s.features.loss) items.push({ path: "/loss", label: "كشف الفاقد", icon: "activity" });
       items.push({ path: "/notifications", label: "الإشعارات", icon: "bell" });
@@ -82,7 +82,7 @@ export class Shell {
     const sidebar = h("aside", { class: "sidebar" }, brand,
       h("nav", { class: "sidebar__nav" }, items.filter((i) => !i.mobileOnly).map((it) => navLink(it, "sidebar"))),
       h("div", { class: "sidebar__foot" },
-        installButton({ cls: "sidebar__link", label: "ثبّت التطبيق", labelCls: "sidebar__label", iconSize: 22 }),
+        installButton({ cls: "sidebar__link", label: "تثبيت التطبيق", labelCls: "sidebar__label", iconSize: 22 }),
         h("button", { class: "sidebar__link", on: { click: () => this.#app.toggleTheme() } }, icon("moon", 22), h("span", { class: "sidebar__label", text: "الوضع الداكن" })),
         user));
 
@@ -129,14 +129,14 @@ export class Shell {
     this.#bell?.classList.toggle("has-dot", s.state.unread > 0);
     const c = s.state.company;
     const msgs = [];
-    if (c && !s.writable) msgs.push({ cls: "danger", text: "انتهى الاشتراك: النظام للقراءة فقط (بتقدر تشوف وتصدّر). تواصل مع مطوّر المنصة للتجديد." });
+    if (c && !s.writable) msgs.push({ cls: "danger", text: "انتهى الاشتراك، والنظام متاح للاطلاع فقط (العرض والتصدير). يُرجى التواصل مع مطوّر المنصة لتجديد الاشتراك." });
     else if (c?.expires_at) {
       const days = Math.ceil((new Date(c.expires_at) - new Date()) / 86400000);
-      if (days <= 7 && s.isAdmin) msgs.push({ cls: "warn", text: `الاشتراك بينتهي بعد ${days} يوم (${Fmt.date(c.expires_at)}).` });
+      if (days <= 7 && s.isAdmin) msgs.push({ cls: "warn", text: `ينتهي الاشتراك بعد ${days} يوم (${Fmt.date(c.expires_at)}).` });
     }
     if (c && s.isAdmin) {
       const used = s.state.customers.filter((x) => x.status !== "archived").length;
-      if (used >= c.max_customers * 0.9) msgs.push({ cls: "warn", text: `استخدمت ${used} من ${c.max_customers} مشترك بباقتك.` + (used >= c.max_customers ? " وصلت للحد، ما بتقدر تضيف أكثر." : "") });
+      if (used >= c.max_customers * 0.9) msgs.push({ cls: "warn", text: `تم استخدام ${used} من ${c.max_customers} مشترك في باقتك.` + (used >= c.max_customers ? " بلغت الحد الأقصى، ولا يمكن إضافة مشتركين جدد." : "") });
     }
     if (!msgs.length) { this.#banner.hidden = true; return; }
     this.#banner.hidden = false;
@@ -149,10 +149,10 @@ export class Shell {
     const n = outbox.pendingCount;
     const failed = outbox.failedCount;
     const online = store.state.online;
-    let cls = "ok", text = "متزامن", ic = "cloud";
+    let cls = "ok", text = "تمت المزامنة", ic = "cloud";
     if (failed) { cls = "danger"; text = `${failed} فشلت`; ic = "alert"; }
-    else if (n) { cls = "warn"; text = `${n} بالانتظار`; ic = "refresh"; }
-    else if (!online) { cls = "off"; text = "بدون نت"; ic = "wifiOff"; }
+    else if (n) { cls = "warn"; text = `${n} قيد الانتظار`; ic = "refresh"; }
+    else if (!online) { cls = "off"; text = "غير متصل"; ic = "wifiOff"; }
     this.#sync.className = `sync-badge sync-badge--${cls} ${outbox.syncing ? "is-syncing" : ""}`;
     mount(this.#sync, icon(ic, 16), h("span", { text }));
     this.#sync.setAttribute("aria-label", `حالة المزامنة: ${text}`);

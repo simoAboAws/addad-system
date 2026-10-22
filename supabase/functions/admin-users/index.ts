@@ -28,12 +28,12 @@ class AdminUsersService {
 
   async authenticate(authHeader: string | null) {
     const token = (authHeader ?? "").replace(/^Bearer\s+/i, "");
-    if (!token) throw new HttpError(401, "سجّل الدخول أولاً");
+    if (!token) throw new HttpError(401, "يُرجى تسجيل الدخول أولاً");
     const { data, error } = await this.#db.auth.getUser(token);
-    if (error || !data?.user) throw new HttpError(401, "الجلسة منتهية، سجّل الدخول من جديد");
+    if (error || !data?.user) throw new HttpError(401, "انتهت الجلسة. يُرجى تسجيل الدخول مجدداً");
     const { data: profile } = await this.#db.from("profiles")
       .select("id, role, company_id, active").eq("id", data.user.id).maybeSingle();
-    if (!profile?.active) throw new HttpError(403, "الحساب موقوف");
+    if (!profile?.active) throw new HttpError(403, "هذا الحساب موقوف");
     this.#caller = profile;
   }
 
@@ -43,14 +43,14 @@ class AdminUsersService {
   #cleanUsername(raw: unknown) {
     const u = String(raw ?? "").trim().toLowerCase();
     if (!USERNAME_RE.test(u)) {
-      throw new HttpError(400, "اسم المستخدم: 3-30 حرف إنجليزي صغير أو أرقام أو . _ -");
+      throw new HttpError(400, "يجب أن يتكون اسم المستخدم من 3 إلى 30 خانة: أحرف إنجليزية صغيرة أو أرقام أو . _ -");
     }
     return u;
   }
 
   #checkPassword(pw: unknown) {
     const p = String(pw ?? "");
-    if (p.length < 8) throw new HttpError(400, "كلمة المرور لازم تكون 8 خانات على الأقل");
+    if (p.length < 8) throw new HttpError(400, "يجب ألا تقل كلمة المرور عن 8 خانات");
     return p;
   }
 
@@ -60,7 +60,7 @@ class AdminUsersService {
       user_metadata: { username, full_name: fullName },
     });
     if (error) {
-      if (/already|exists|registered/i.test(error.message)) throw new HttpError(409, "اسم المستخدم مستخدم من قبل");
+      if (/already|exists|registered/i.test(error.message)) throw new HttpError(409, "اسم المستخدم مستخدم مسبقاً");
       throw new HttpError(400, error.message);
     }
     return data.user!.id;
@@ -76,9 +76,9 @@ class AdminUsersService {
   }
 
   async createCompany(body: any) {
-    if (!this.#isPlatform) throw new HttpError(403, "للمطوّر فقط");
+    if (!this.#isPlatform) throw new HttpError(403, "هذه العملية متاحة لمطوّر المنصة فقط");
     const c = body.company ?? {};
-    if (!String(c.name ?? "").trim()) throw new HttpError(400, "اسم الشركة إجباري");
+    if (!String(c.name ?? "").trim()) throw new HttpError(400, "اسم الشركة مطلوب");
     const username = this.#cleanUsername(body.admin?.username);
     const password = this.#checkPassword(body.admin?.password);
     const fullName = String(body.admin?.full_name ?? "").trim();
@@ -113,12 +113,12 @@ class AdminUsersService {
     const role = body.role === "company_admin" ? "company_admin" : "staff";
     let companyId = this.#caller!.company_id;
     if (this.#isPlatform) companyId = body.company_id;
-    else if (!this.#isCompanyAdmin || role !== "staff") throw new HttpError(403, "ما عندك صلاحية تضيف هالحساب");
-    if (!companyId) throw new HttpError(400, "حدد الشركة");
+    else if (!this.#isCompanyAdmin || role !== "staff") throw new HttpError(403, "ليس لديك صلاحية لإضافة هذا الحساب");
+    if (!companyId) throw new HttpError(400, "يُرجى تحديد الشركة");
 
     const { data: company } = await this.#db.from("companies").select("status, expires_at").eq("id", companyId).single();
     if (!this.#isPlatform && (company?.status !== "active" || (company.expires_at && company.expires_at < new Date().toISOString().slice(0, 10)))) {
-      throw new HttpError(403, "انتهى اشتراك الشركة: النظام للقراءة فقط");
+      throw new HttpError(403, "انتهى اشتراك الشركة، والنظام متاح للاطلاع فقط");
     }
 
     const username = this.#cleanUsername(body.username);
@@ -131,7 +131,7 @@ class AdminUsersService {
       const { data: co } = await this.#db.from("companies").select("max_staff").eq("id", companyId).single();
       const { count } = await this.#db.from("profiles").select("id", { count: "exact", head: true })
         .eq("company_id", companyId).eq("role", "staff").eq("active", true);
-      if ((count ?? 0) >= (co?.max_staff ?? 0)) throw new HttpError(403, `وصلت للحد الأقصى من الموظفين بباقتك (${co?.max_staff})`);
+      if ((count ?? 0) >= (co?.max_staff ?? 0)) throw new HttpError(403, `تم بلوغ الحد الأقصى للموظفين في باقتك (${co?.max_staff})`);
     }
 
     const uid = await this.#createAuthUser(username, password, fullName);
@@ -144,7 +144,7 @@ class AdminUsersService {
     if (!target) throw new HttpError(404, "الحساب غير موجود");
     if (this.#isPlatform) return target;
     if (this.#isCompanyAdmin && target.company_id === this.#caller!.company_id && target.role === "staff") return target;
-    throw new HttpError(403, "ما عندك صلاحية على هالحساب");
+    throw new HttpError(403, "ليس لديك صلاحية على هذا الحساب");
   }
 
   async resetPassword(body: any) {
@@ -157,7 +157,7 @@ class AdminUsersService {
 
   async setActive(body: any) {
     const target = await this.#assertCanManage(body.user_id);
-    if (target.role === "platform_admin") throw new HttpError(403, "ما بينفع توقف حساب المطوّر");
+    if (target.role === "platform_admin") throw new HttpError(403, "لا يمكن إيقاف حساب مطوّر المنصة");
     const { error } = await this.#db.from("profiles").update({ active: !!body.active }).eq("id", body.user_id);
     if (error) throw new HttpError(400, error.message);
     return { status: "ok" };

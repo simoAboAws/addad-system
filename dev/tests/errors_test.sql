@@ -15,7 +15,7 @@ do $$ begin
   assert (select count(*) from client_errors) = 0, 'company admin can read errors';
 end $$;
 do $$ begin perform clear_client_errors(); raise exception 'admin cleared';
-exception when others then assert sqlerrm like '%للمطوّر%', sqlerrm; end $$;
+exception when others then assert sqlerrm like '%لمطوّر المنصة فقط%', sqlerrm; end $$;
 -- حد 100 بالساعة
 do $$ declare n int := 0; arr jsonb; begin
   arr := (select jsonb_agg(jsonb_build_object('message', 'e' || g)) from generate_series(1, 20) g);

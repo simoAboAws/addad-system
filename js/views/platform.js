@@ -43,7 +43,7 @@ export class PlatformView {
         if (r.company_id) g.companies.add(r.company_id);
         groups.set(r.message, g);
       }
-      if (!groups.size) { mount(this.#errors, emptyState("ما في أخطاء ✅", "check")); return; }
+      if (!groups.size) { mount(this.#errors, emptyState("لا توجد أخطاء مسجّلة", "checkCircle")); return; }
       mount(this.#errors, h("ul", { class: "error-list" }, [...groups.values()].map((g) => h("li", { class: "error-item" },
         h("div", { class: "error-item__head" },
           h("strong", { class: "ltr", text: g.message }),
@@ -57,15 +57,15 @@ export class PlatformView {
           h("p", { class: "small muted ltr", text: g.user_agent ?? "" }),
           h("pre", { class: "error-item__stack ltr", text: g.stack || "—" }))))));
     } catch (e) {
-      mount(this.#errors, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));
+      mount(this.#errors, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
     }
   }
 
   async #clearErrors() {
-    if (!(await Modal.confirm({ title: "مسح سجل الأخطاء", text: "كل الأخطاء المسجّلة رح تنمسح.", danger: true, confirmText: "مسح" }))) return;
+    if (!(await Modal.confirm({ title: "مسح سجل الأخطاء", text: "سيتم حذف جميع الأخطاء المسجّلة نهائياً.", danger: true, confirmText: "مسح" }))) return;
     try {
       await this.#app.api.rpc("clear_client_errors");
-      Toast.ok("انمسح السجل");
+      Toast.ok("تم مسح السجل");
       this.#loadErrors();
     } catch (e) { Toast.error(e.message); }
   }
@@ -77,9 +77,9 @@ export class PlatformView {
       const rows = await this.#app.api.rpc("platform_companies");
       this.#names = Object.fromEntries(rows.map((c) => [c.id, c.name]));
       this.#loadErrors();
-      mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لسا ما في شركات. أضف أول شركة.", "building"));
+      mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لا توجد شركات بعد. ابدأ بإضافة أول شركة.", "building"));
     } catch (e) {
-      mount(this.#list, h("p", { class: "muted", text: e.network ? "بحاجة نت" : e.message }));
+      mount(this.#list, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
     }
   }
 
@@ -94,19 +94,20 @@ export class PlatformView {
     const expired = c.expires_at && c.expires_at < Fmt.isoDate();
     return h("article", { class: "company-card" },
       h("div", { class: "company-card__head" },
-        h("div", {}, h("h3", { text: c.name }), h("p", { class: "muted", text: `${c.plan_name} · ${SUB_LABEL[c.subscription]}${c.expires_at ? " · لـ " + Fmt.date(c.expires_at) : ""}` })),
-        c.status !== "active" ? badge("موقوفة", "danger") : expired ? badge("منتهي (قراءة فقط)", "warn") : badge("فعّالة", "ok")),
-      this.#usage("المشتركين", c.customers_count, c.max_customers),
-      this.#usage("الموظفين", c.staff_count, c.max_staff),
-      h("p", { class: "small" }, c.sms_connected ? `الرسائل مربوطة ✅ (${c.sms_sender ?? "بدون اسم مرسل"})` : "الرسائل غير مربوطة ❌"),
-      h("p", { class: "muted small", text: `المدراء: ${(c.admins ?? []).map((a) => `${a.full_name || ""} @${a.username}${a.active ? "" : " (موقوف)"}`).join("، ") || "—"}` }),
+        h("div", {}, h("h3", { text: c.name }), h("p", { class: "muted", text: `${c.plan_name} · ${SUB_LABEL[c.subscription]}${c.expires_at ? " · حتى " + Fmt.date(c.expires_at) : ""}` })),
+        c.status !== "active" ? badge("موقوفة", "danger") : expired ? badge("منتهٍ (للاطلاع فقط)", "warn") : badge("فعّالة", "ok")),
+      this.#usage("المشتركون", c.customers_count, c.max_customers),
+      this.#usage("الموظفون", c.staff_count, c.max_staff),
+      h("p", { class: `small status-line status-line--${c.sms_connected ? "ok" : "bad"}` }, icon(c.sms_connected ? "checkCircle" : "xCircle", 16),
+        h("span", { text: c.sms_connected ? `خدمة الرسائل مفعّلة (${c.sms_sender ?? "دون اسم مرسل"})` : "خدمة الرسائل غير مفعّلة" })),
+      h("p", { class: "muted small", text: `المديرون: ${(c.admins ?? []).map((a) => `${a.full_name || ""} @${a.username}${a.active ? "" : " (موقوف)"}`).join("، ") || "—"}` }),
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 16), h("span", { text: "الباقة والاشتراك" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "انرفع الحد 50 مشترك")) } }, icon("arrowUp", 16), h("span", { text: "+50 مشترك" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح الرسائل" })),
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "تمت زيادة الحد بمقدار 50 مشتركاً")) } }, icon("arrowUp", 16), h("span", { text: "+50 مشترك" })),
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح خدمة الرسائل" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#testSms(c) } }, icon("activity", 16), h("span", { text: "فحص الربط" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#logo(c) } }, icon("star", 16), h("span", { text: "الشعار" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المدراء" }))));
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المديرون" }))));
   }
 
   #companyFields(c = {}) {
@@ -116,7 +117,7 @@ export class PlatformView {
       field("حد المشتركين", input({ name: "max_customers", value: c.max_customers ?? 150, inputmode: "numeric", dir: "ltr" })),
       field("حد الموظفين", input({ name: "max_staff", value: c.max_staff ?? 3, inputmode: "numeric", dir: "ltr" })),
       field("نوع الاشتراك", select("subscription", SUBS, c.subscription ?? "monthly")),
-      field("تاريخ الانتهاء", input({ name: "expires_at", type: "date", value: c.expires_at ?? "" }), { hint: "فاضي = بدون انتهاء" }),
+      field("تاريخ الانتهاء", input({ name: "expires_at", type: "date", value: c.expires_at ?? "" }), { hint: "اتركه فارغاً لاشتراك دون تاريخ انتهاء" }),
       field("جوال الشركة", input({ name: "phone", value: c.phone ?? "", dir: "ltr", inputmode: "tel" })),
     ];
   }
@@ -128,9 +129,9 @@ export class PlatformView {
       ...this.#companyFields({ expires_at: Fmt.isoDate(nextMonth) }),
       h("h4", { class: "field--full", text: "حساب مدير الشركة" }),
       field("اسم المدير", input({ name: "admin_name" })),
-      field("اسم المستخدم *", input({ name: "admin_username", dir: "ltr" }), { hint: "إنجليزي صغير، بدون مسافات" }),
+      field("اسم المستخدم *", input({ name: "admin_username", dir: "ltr" }), { hint: "أحرف إنجليزية صغيرة دون مسافات" }),
       field("كلمة المرور *", input({ name: "admin_password", dir: "ltr" }), { hint: "8 خانات على الأقل" }),
-      h("h4", { class: "field--full", text: "tweetsms (اختياري، بتقدر تضيفه بعدين)" }),
+      h("h4", { class: "field--full", text: "tweetsms (اختياري، ويمكن إضافته لاحقاً)" }),
       field("API key", input({ name: "api_key", dir: "ltr", type: "password", autocomplete: "new-password" })),
       field("اسم المرسل (Sender)", input({ name: "sender", dir: "ltr" })),
       err);
@@ -146,7 +147,7 @@ export class PlatformView {
           sms: d.api_key || d.sender ? { api_key: d.api_key, sender: d.sender } : null,
         });
         m.close(true);
-        Toast.ok(`انعملت الشركة. المدير بيدخل باسم ${d.admin_username}`);
+        Toast.ok(`تم إنشاء الشركة. يسجّل المدير الدخول باسم المستخدم ${d.admin_username}`);
         this.#load();
       } catch (e) { err.textContent = e.message; }
     }));
@@ -162,7 +163,7 @@ export class PlatformView {
     const save = h("button", { class: "btn btn--primary", text: "حفظ" });
     save.addEventListener("click", () => busy(save, async () => {
       const d = formData(form);
-      if (await this.#update(c.id, { ...d, max_customers: Number(d.max_customers), max_staff: Number(d.max_staff) }, "انحفظ")) m.close();
+      if (await this.#update(c.id, { ...d, max_customers: Number(d.max_customers), max_staff: Number(d.max_staff) }, "تم الحفظ")) m.close();
     }));
     m = new Modal({ title: c.name, body: form, size: "lg", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close() } }), save] });
     m.open();
@@ -179,22 +180,22 @@ export class PlatformView {
 
   async #sms(c) {
     const form = h("form", { class: "stack" },
-      h("p", { class: "muted", text: c.sms_connected ? "في مفتاح محفوظ ✅. المفتاح ما بيرجع يظهر لحدا. اكتب مفتاح جديد بس إذا بدك تستبدله." : "ما في مفتاح محفوظ." }),
+      h("p", { class: "muted", text: c.sms_connected ? "يوجد مفتاح محفوظ، ولا يمكن عرضه مجدداً لأي جهة. أدخل مفتاحاً جديداً فقط في حال الرغبة في استبداله." : "لا يوجد مفتاح محفوظ." }),
       field("API key جديد", input({ name: "api_key", dir: "ltr", type: "password", autocomplete: "new-password" })),
       field("اسم المرسل", input({ name: "sender", dir: "ltr", value: c.sms_sender ?? "" })),
-      h("p", { class: "muted small", text: "نصيحة: فعّل المصادقة الثنائية على حساب tweetsms." }));
+      h("p", { class: "muted small", text: "نوصي بتفعيل المصادقة الثنائية على حساب tweetsms." }));
     let m;
     const save = h("button", { class: "btn btn--primary", text: "حفظ" });
     save.addEventListener("click", () => busy(save, async () => {
       const d = formData(form);
       try {
         await this.#app.api.rpc("platform_set_sms_secret", { p_company: c.id, p_api_key: d.api_key, p_sender: d.sender });
-        Toast.ok("انحفظ");
+        Toast.ok("تم الحفظ");
         m.close();
         this.#load();
       } catch (e) { Toast.error(e.message); }
     }));
-    m = new Modal({ title: `رسائل ${c.name}`, body: form, size: "sm", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close() } }), save] });
+    m = new Modal({ title: `خدمة الرسائل · ${c.name}`, body: form, size: "sm", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close() } }), save] });
     m.open();
   }
 
@@ -205,52 +206,52 @@ export class PlatformView {
 
   /** فحص ربط الرسائل بدون إرسال وبدون رصيد: الموقع ← الدالة ← القاعدة ← tweetsms */
   async #testSms(c) {
-    const out = h("ul", { class: "check-list" }, h("li", { class: "muted", text: "جار الفحص…" }));
+    const out = h("ul", { class: "check-list" }, h("li", { class: "muted", text: "جارٍ الفحص…" }));
     const m = new Modal({ title: `فحص ربط الرسائل · ${c.name}`, size: "sm", body: h("div", { class: "stack" },
-      h("p", { class: "muted small", text: "الفحص بيطلب رصيد الحساب من tweetsms بس. ما بينبعت أي رسالة وما بينصرف رصيد." }), out) });
+      h("p", { class: "muted small", text: "يقتصر الفحص على الاستعلام عن رصيد الحساب لدى tweetsms، دون إرسال أي رسالة أو استهلاك أي رصيد." }), out) });
     m.open();
     const row = (ok, title, detail) => h("li", { class: `check check--${ok === null ? "skip" : ok ? "ok" : "bad"}` },
-      h("span", { class: "check__icon", text: ok === null ? "❔" : ok ? "✅" : "❌" }),
+      h("span", { class: "check__icon" }, icon(ok === null ? "helpCircle" : ok ? "checkCircle" : "xCircle", 20)),
       h("div", {}, h("strong", { text: title }), detail && h("p", { class: "muted small ltr-text", text: detail })));
     let r;
     try {
       r = await this.#app.api.invoke("send-sms", { action: "test", company_id: c.id });
     } catch (e) {
-      mount(out, row(false, "الموقع ← دالة send-sms", `${e.message}. تأكد إن الدالة منشورة باسم send-sms وإن Verify JWT مطفي.`));
+      mount(out, row(false, "الموقع ← دالة send-sms", `${e.message}. يُرجى التأكد من نشر الدالة باسم send-sms ومن تعطيل خيار Verify JWT.`));
       return;
     }
     const p = r.provider;
     const parsed = p?.parsed;
     // إذا رد المفتاح الصح نفس رد المفتاح الوهمي، ما منقدر نحكم
     const same = p?.reached && r.fake_key_response !== null && r.fake_key_response === p.response;
-    const providerRow = !p ? row(null, "الدالة ← tweetsms", "ما انفحص لأنه ما في مفتاح")
-      : !p.reached ? row(false, "الدالة ← tweetsms", `ما قدرنا نوصل: ${p.error}`)
-      : parsed && !parsed.ok ? row(false, "الدالة ← tweetsms", `tweetsms رد: ${parsed.message} (الرد: ${p.response})`)
-      : same ? row(null, "الدالة ← tweetsms: غير محسوم", `tweetsms رد «${p.response}» لمفتاحك ولمفتاح وهمي بنفس الشكل، فالرد ما بيكشف إذا المفتاح صح. جرّب إرسال رسالة لرقمك: إذا رجع «الرصيد غير كافٍ (-113)» فالمفتاح صح.`)
-      : row(true, "الدالة ← tweetsms", `المفتاح صحيح ✅ · الرصيد: ${parsed?.balance ?? p.response} رسالة (HTTP ${p.http_status}، ${p.ms}ms)`);
-    const hint = !p?.reached ? null : parsed && !parsed.ok ? "صحّح المفتاح من «مفتاح الرسائل» وأعد الفحص."
-      : same ? "البصمة بتتغيّر لما تغيّر المفتاح، فبتعرف إنه انحفظ." : "الربط تمام ✅";
+    const providerRow = !p ? row(null, "الدالة ← tweetsms", "لم يتم الفحص لعدم وجود مفتاح")
+      : !p.reached ? row(false, "الدالة ← tweetsms", `تعذّر الاتصال: ${p.error}`)
+      : parsed && !parsed.ok ? row(false, "الدالة ← tweetsms", `ردّ tweetsms: ${parsed.message} (الرد: ${p.response})`)
+      : same ? row(null, "الدالة ← tweetsms: غير محسوم", `ردّ tweetsms بالنتيجة «${p.response}» على مفتاحك وعلى مفتاح وهمي بالشكل نفسه، لذا لا يكشف الرد صحة المفتاح. جرّب إرسال رسالة إلى رقمك: إذا كانت النتيجة «الرصيد غير كافٍ (-113)» فالمفتاح صحيح.`)
+      : row(true, "الدالة ← tweetsms", `المفتاح صحيح · الرصيد: ${parsed?.balance ?? p.response} رسالة (HTTP ${p.http_status}، ${p.ms}ms)`);
+    const hint = !p?.reached ? null : parsed && !parsed.ok ? "يُرجى تصحيح المفتاح من «مفتاح خدمة الرسائل» ثم إعادة الفحص."
+      : same ? "تتغيّر البصمة عند تغيير المفتاح، وبذلك يمكنك التأكد من حفظه." : "الربط يعمل بشكل سليم.";
     // رسالة تجربة: الطريقة الأكيدة لفحص المفتاح
     const phoneIn = input({ name: "phone", type: "tel", inputmode: "tel", dir: "ltr", placeholder: "059xxxxxxx" });
     const sendOut = h("div", {});
     const sendBtn = h("button", { class: "btn btn--ghost btn--sm", type: "button" }, icon("send", 16), h("span", { text: "إرسال رسالة تجربة" }));
     sendBtn.addEventListener("click", () => busy(sendBtn, async () => {
-      if (!phoneIn.value.trim()) { Toast.error("اكتب رقم الجوال"); return; }
+      if (!phoneIn.value.trim()) { Toast.error("يُرجى إدخال رقم الجوال"); return; }
       try {
         const t = await this.#app.api.invoke("send-sms", { action: "test_send", company_id: c.id, phone: phoneIn.value.trim() });
         const keyOk = t.sent || /\(-113\)|\(-115\)|\(-116\)|\(-2\)/.test(t.error ?? "");
         mount(sendOut, row(t.sent ? true : keyOk ? true : false,
-          t.sent ? "انبعتت الرسالة ✅" : keyOk ? "المفتاح صحيح ✅ (الرسالة ما انبعتت)" : "ما انبعتت",
+          t.sent ? "تم إرسال الرسالة" : keyOk ? "المفتاح صحيح (لم تُرسل الرسالة)" : "تعذّر الإرسال",
           `${t.sent ? `رقم الرسالة: ${t.id}` : t.error} · الرقم: ${t.to}`));
       } catch (e) { mount(sendOut, row(false, "رسالة التجربة", e.message)); }
     }));
     const sendBox = p?.reached && h("div", { class: "stack" },
-      h("p", { class: "small", text: "للتأكد 100%: ابعت رسالة تجربة لرقمك. إذا ما في رصيد بيرجع «الرصيد غير كافٍ (-113)» وهاد معناه المفتاح صحيح، وما بينصرف شي." }),
+      h("p", { class: "small", text: "للتحقق الكامل: أرسل رسالة تجريبية إلى رقمك. في حال عدم توفر رصيد ستظهر النتيجة «الرصيد غير كافٍ (-113)»، وهذا يعني أن المفتاح صحيح، دون خصم أي رصيد." }),
       h("div", { class: "row-actions" }, phoneIn, sendBtn), sendOut);
     mount(out,
-      row(true, "الموقع ← دالة send-sms", "الدالة منشورة وشغّالة"),
+      row(true, "الموقع ← دالة send-sms", "الدالة منشورة وتعمل"),
       row(r.db_ok && r.key_saved, "الدالة ← قاعدة البيانات",
-        !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة، بصمة ${r.key_fingerprint}) · المرسل: ${r.sender ?? "—"}` : "ما في مفتاح محفوظ لهالشركة. أضفه من «مفتاح الرسائل»."),
+        !r.db_ok ? `خطأ: ${r.db_error}` : r.key_saved ? `المفتاح محفوظ (${r.key_length} خانة، بصمة ${r.key_fingerprint}) · المرسل: ${r.sender ?? "—"}` : "لا يوجد مفتاح محفوظ لهذه الشركة. يُرجى إضافته من «مفتاح خدمة الرسائل»."),
       providerRow,
       hint && h("p", { class: "muted small", text: hint }),
       sendBox);
@@ -261,13 +262,13 @@ export class PlatformView {
     const list = h("ul", { class: "simple-list" }, (c.admins ?? []).map((a) => h("li", { class: "admin-row" },
       h("span", {}, h("strong", { text: a.full_name || a.username }), h("span", { class: "muted ltr", text: ` @${a.username}` })),
       h("div", { class: "row-actions" },
-        h("button", { class: "btn btn--sm btn--ghost", text: "كلمة مرور", on: { click: async () => {
+        h("button", { class: "btn btn--sm btn--ghost", text: "كلمة المرور", on: { click: async () => {
           const pw = await Modal.prompt({ title: `كلمة مرور جديدة لـ ${a.username}`, label: "8 خانات على الأقل", confirmText: "تغيير" });
           if (!pw) return;
-          try { await api.invoke("admin-users", { action: "reset_password", user_id: a.id, password: pw }); Toast.ok("تغيّرت"); } catch (e) { Toast.error(e.message); }
+          try { await api.invoke("admin-users", { action: "reset_password", user_id: a.id, password: pw }); Toast.ok("تم تغيير كلمة المرور"); } catch (e) { Toast.error(e.message); }
         } } }),
         h("button", { class: "btn btn--sm btn--ghost", text: a.active ? "إيقاف" : "تفعيل", on: { click: async () => {
-          try { await api.invoke("admin-users", { action: "set_active", user_id: a.id, active: !a.active }); Toast.ok("تم"); m.close(); this.#load(); } catch (e) { Toast.error(e.message); }
+          try { await api.invoke("admin-users", { action: "set_active", user_id: a.id, active: !a.active }); Toast.ok(a.active ? "تم إيقاف الحساب" : "تم تفعيل الحساب"); m.close(); this.#load(); } catch (e) { Toast.error(e.message); }
         } } })))));
     const form = h("form", { class: "form-grid" },
       field("الاسم", input({ name: "full_name" })),
@@ -278,10 +279,10 @@ export class PlatformView {
       const d = formData(form);
       try {
         await api.invoke("admin-users", { action: "create_user", role: "company_admin", company_id: c.id, full_name: d.full_name, username: d.username.toLowerCase(), password: d.password });
-        Toast.ok("انضاف المدير"); m.close(); this.#load();
+        Toast.ok("تمت إضافة المدير"); m.close(); this.#load();
       } catch (e) { Toast.error(e.message); }
     }));
-    const m = new Modal({ title: `مدراء ${c.name}`, body: h("div", { class: "stack" }, list, h("h4", { text: "مدير إضافي" }), form, add) });
+    const m = new Modal({ title: `مديرو ${c.name}`, body: h("div", { class: "stack" }, list, h("h4", { text: "إضافة مدير" }), form, add) });
     m.open();
   }
 }

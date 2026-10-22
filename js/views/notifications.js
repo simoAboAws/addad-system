@@ -1,12 +1,12 @@
 // الإشعارات + سجل التدقيق (مين، شو، قبل وبعد، الوقت)
-import { h, mount } from "../core/dom.js";
+import { h, mount, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { PushClient } from "../core/push.js";
 import { emptyState, spinner, sectionTitle, Toast, busy } from "../ui/components.js";
 
-const ENTITY = { customers: "زبون", readings: "قراءة", payments: "دفعة", company_settings: "الإعدادات", profiles: "حساب", cycles: "دورة", disconnections: "فصل/توصيل", companies: "الشركة", expenses: "مصروف", main_meter_readings: "العداد الرئيسي" };
+const ENTITY = { customers: "مشترك", readings: "قراءة", payments: "دفعة", company_settings: "الإعدادات", profiles: "حساب", cycles: "دورة", disconnections: "فصل/إعادة توصيل", companies: "الشركة", expenses: "مصروف", main_meter_readings: "العداد الرئيسي" };
 const ACTION = { insert: "إضافة", update: "تعديل", delete: "حذف" };
-const ICON = { reading_edit: "✏️", payment: "💰", readings_complete: "✅", overdue: "⏰", sms_failed: "⚠️", conflict: "⚡", abnormal: "📈", readings_batch: "📋" };
+const ICON = { reading_edit: "edit", payment: "wallet", readings_complete: "checkCircle", overdue: "clock", sms_failed: "alert", conflict: "zap", abnormal: "trendingUp", readings_batch: "list" };
 const HIDDEN_KEYS = new Set(["id", "company_id", "created_at", "updated_at", "created_by", "entered_by", "client_uuid", "customer_id", "cycle_id"]);
 
 export class NotificationsView {
@@ -39,30 +39,30 @@ export class NotificationsView {
     let st;
     try { st = await this.#push.status(); } catch { st = "unsupported"; }
     const TEXT = {
-      on: ["مفعّلة على هالجهاز ✅", "بيوصلك إشعار على الجوال حتى لو التطبيق مسكّر: تعديل قراءة، دفعة، اكتمال القراءات، انتهاء مهلة السداد، فشل رسالة."],
-      off: ["مش مفعّلة على هالجهاز", "فعّلها عشان يوصلك المهم على الجوال حتى لو التطبيق مسكّر."],
-      denied: ["الإشعارات مرفوضة من المتصفح", "افتح إعدادات المتصفح أو الجوال ← الإشعارات ← اسمح لعدّاد، وبعدها ارجع هون."],
-      "ios-home": ["على الآيفون: أضف التطبيق للشاشة الرئيسية أولاً", "من Safari: زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، وافتح عدّاد من الأيقونة وفعّل الإشعارات من هون."],
-      unsupported: ["هالمتصفح ما بيدعم إشعارات الجوال", "جرّب Chrome على أندرويد أو الكمبيوتر، أو التطبيق المضاف للشاشة الرئيسية على الآيفون."],
+      on: ["مفعّلة على هذا الجهاز", "ستصلك الإشعارات على الجوال حتى عند إغلاق التطبيق: تعديل قراءة، تسجيل دفعة، اكتمال القراءات، انتهاء مهلة السداد، وتعذّر إرسال رسالة."],
+      off: ["غير مفعّلة على هذا الجهاز", "فعّلها لتصلك التنبيهات المهمة على الجوال حتى عند إغلاق التطبيق."],
+      denied: ["تم رفض الإشعارات من المتصفح", "افتح إعدادات المتصفح أو الجوال، ثم «الإشعارات»، واسمح لتطبيق عدّاد، ثم عُد إلى هذه الصفحة."],
+      "ios-home": ["على الآيفون: يُرجى إضافة التطبيق إلى الشاشة الرئيسية أولاً", "من Safari: اضغط زر المشاركة، ثم «إضافة إلى الشاشة الرئيسية»، وافتح عدّاد من الأيقونة وفعّل الإشعارات من هذه الصفحة."],
+      unsupported: ["هذا المتصفح لا يدعم إشعارات الجوال", "يُرجى استخدام Chrome على أندرويد أو الكمبيوتر، أو التطبيق المضاف إلى الشاشة الرئيسية على الآيفون."],
     }[st];
     const actions = [];
     if (st === "off") {
-      actions.push(h("button", { class: "btn btn--primary", text: "تفعيل إشعارات الجوال", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.enable(), "تفعّلت إشعارات الجوال ✅") } }));
+      actions.push(h("button", { class: "btn btn--primary", text: "تفعيل إشعارات الجوال", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.enable(), "تم تفعيل إشعارات الجوال") } }));
     }
     if (st === "on") {
       actions.push(
-        h("button", { class: "btn btn--primary", text: "إشعار تجربة", on: { click: (e) => this.#pushAction(e.currentTarget, async () => {
+        h("button", { class: "btn btn--primary", text: "إرسال إشعار تجريبي", on: { click: (e) => this.#pushAction(e.currentTarget, async () => {
           const r = await this.#push.test();
           if (!r.sent) {
-            const why = r.errors?.[0] ? ` (${r.errors[0]})` : r.removed ? " (الجهاز لغى الاشتراك، فعّلها من جديد)" : "";
-            throw new Error("ما وصل الإشعار للجهاز" + why);
+            const why = r.errors?.[0] ? ` (${r.errors[0]})` : r.removed ? " (ألغى الجهاز الاشتراك، يُرجى التفعيل مجدداً)" : "";
+            throw new Error("لم يصل الإشعار إلى الجهاز" + why);
           }
-        }, "انبعت إشعار التجربة، لازم يوصلك هلأ") } }),
-        h("button", { class: "btn btn--ghost", text: "إيقاف على هالجهاز", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.disable(), "توقفت إشعارات الجوال على هالجهاز") } }));
+        }, "تم إرسال الإشعار التجريبي، وسيصلك خلال لحظات") } }),
+        h("button", { class: "btn btn--ghost", text: "إيقاف على هذا الجهاز", on: { click: (e) => this.#pushAction(e.currentTarget, () => this.#push.disable(), "تم إيقاف إشعارات الجوال على هذا الجهاز") } }));
     }
     mount(this.#pushCard,
       h("div", { class: "push-card__head" },
-        h("span", { class: "push-card__icon", text: st === "on" ? "🔔" : "🔕" }),
+        h("span", { class: `push-card__icon ${st === "on" ? "is-on" : ""}` }, icon(st === "on" ? "bell" : "bellOff", 24)),
         h("div", {},
           h("strong", { text: "إشعارات الجوال: " + TEXT[0] }),
           h("p", { class: "muted small", text: TEXT[1] }))),
@@ -74,7 +74,7 @@ export class NotificationsView {
       await busy(btn, fn);
       Toast.ok(okText);
     } catch (e) {
-      Toast.error(e.network ? "بحاجة نت" : e.message);
+      Toast.error(e.network ? "تتطلب هذه العملية اتصالاً بالإنترنت" : e.message);
     }
     this.#drawPush();
   }
@@ -100,15 +100,15 @@ export class NotificationsView {
         this.#drawAudit(rows);
       }
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "بحاجة نت" : e.message }));
+      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
       if (!e.network) Toast.error(e.message);
     }
   }
 
   #drawNotes(rows) {
-    if (!rows.length) { mount(this.#body, emptyState("ما في إشعارات", "bell")); return; }
+    if (!rows.length) { mount(this.#body, emptyState("لا توجد إشعارات", "bell")); return; }
     mount(this.#body, h("ul", { class: "notif-list" }, rows.map((n) => h("li", { class: `notif ${n.read_at ? "" : "is-unread"}` },
-      h("span", { class: "notif__icon", text: ICON[n.kind] ?? "🔔" }),
+      h("span", { class: `notif__icon notif__icon--${n.kind}` }, icon(ICON[n.kind] ?? "bell", 20)),
       h("div", { class: "notif__text" },
         n.data?.customer_id ? h("a", { href: `#/customer/${n.data.customer_id}` }, h("strong", { text: n.title })) : h("strong", { text: n.title }),
         n.body && h("span", { class: "muted", text: n.body })),
@@ -116,7 +116,7 @@ export class NotificationsView {
   }
 
   #drawAudit(rows) {
-    if (!rows.length) { mount(this.#body, emptyState("السجل فاضي", "list")); return; }
+    if (!rows.length) { mount(this.#body, emptyState("لا توجد عمليات مسجّلة", "list")); return; }
     mount(this.#body, sectionTitle("آخر 150 عملية"), h("ul", { class: "audit-list" }, rows.map((r) => {
       const who = r.actor ? this.#profiles[r.actor] ?? "حساب آخر" : "النظام";
       const name = r.after?.name ?? r.before?.name;

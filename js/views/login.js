@@ -76,14 +76,14 @@ export class LoginView {
     pass.addEventListener("input", onType);
 
     this.#error = h("p", { class: "login__error", attrs: { role: "alert" } });
-    const btn = h("button", { class: "btn btn--primary btn--block btn--lg", type: "submit", text: "دخول" });
+    const btn = h("button", { class: "btn btn--primary btn--block btn--lg", type: "submit", text: "تسجيل الدخول" });
 
     const form = h("form", {
       class: "login__form", attrs: { novalidate: true },
       on: {
         submit: (e) => {
           e.preventDefault();
-          if (!user.value.trim() || !pass.value) { this.#fail("اكتب اسم المستخدم وكلمة المرور"); return; }
+          if (!user.value.trim() || !pass.value) { this.#fail("يُرجى إدخال اسم المستخدم وكلمة المرور"); return; }
           busy(btn, async () => {
             try {
               const session = await this.#app.api.signIn(user.value.trim(), pass.value);
@@ -109,11 +109,11 @@ export class LoginView {
       h("div", { class: "login__card" },
         h("div", { class: "login__head" },
           h("h1", { class: "login__title", text: "عدّاد" }),
-          h("p", { class: "login__subtitle", text: "إدارة المولدات والمشتركين" })),
+          h("p", { class: "login__subtitle", text: "منصة إدارة المولدات والمشتركين" })),
         this.#scene,
         form,
         installButton({ cls: "btn btn--ghost btn--block login__install" })),
-      h("p", { class: "login__foot", text: "الحسابات بتنعمل من المدير. نسيت كلمة المرور؟ تواصل مع مديرك." }));
+      h("p", { class: "login__foot", text: "يتم إنشاء الحسابات من قِبل مدير الشركة. في حال نسيان كلمة المرور، يُرجى التواصل مع المدير." }));
   }
 
   #fail(msg) {

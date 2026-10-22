@@ -63,7 +63,7 @@ const customers = [
 ];
 await p.goto(SITE + "#/customers");
 for (const c of customers) {
-  await p.click("text=زبون جديد");
+  await p.click("text=مشترك جديد");
   await p.waitForSelector(".modal.is-open");
   await p.fill('.modal input[name="name"]', c.name);
   await p.fill('.modal input[name="phone"]', c.phone);
@@ -71,7 +71,7 @@ for (const c of customers) {
   await p.fill('.modal input[name="opening_balance"]', c.debt);
   if (c.special) await p.click('.modal .toggle:has(input[name="is_special"])');
   if (c === customers[0]) await shot(p, "customer-form");
-  await p.click(".modal >> text=إضافة الزبون");
+  await p.click(".modal >> text=إضافة المشترك");
   await p.waitForSelector(".modal", { state: "detached" });
   await p.goto(SITE + "#/customers");
 }
@@ -80,7 +80,7 @@ await shot(p, "customers-list");
 
 // دورة جديدة
 await p.goto(SITE + "#/");
-await p.click("text=ابدأ الدورة 1");
+await p.click(".cycle-bar >> text=بدء الدورة 1");
 await p.waitForSelector(".modal.is-open");
 await p.click(".modal >> text=بدء الدورة 1");
 await p.waitForSelector(".cycle-bar__title");
@@ -143,7 +143,7 @@ await shot(p, "customer-detail");
 const payToast = await toastText(p);
 
 // كشف PDF
-const [download] = await Promise.all([p.waitForEvent("download", { timeout: 15000 }).catch(() => null), p.click("text=كشف PDF")]);
+const [download] = await Promise.all([p.waitForEvent("download", { timeout: 15000 }).catch(() => null), p.click("text=كشف حساب PDF")]);
 if (download) await download.saveAs(`${OUT}statement.pdf`); else problems.push("statement PDF: no download");
 
 // تعديل قراءة بعد الإرسال (المدير مسموح)
