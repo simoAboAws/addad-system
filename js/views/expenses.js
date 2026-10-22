@@ -1,7 +1,7 @@
 // (ميزة مخفية) المصاريف: سولار، زيت، صيانة، رواتب + الربح الصافي
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, Modal, field, input, select, formData, busy, emptyState, sectionTitle, spinner } from "../ui/components.js";
+import { Toast, Modal, field, input, select, formData, busy, emptyState, sectionTitle, spinner, errorState } from "../ui/components.js";
 
 export const CATEGORIES = [["diesel", "سولار"], ["oil", "زيت"], ["maintenance", "صيانة"], ["salaries", "رواتب"], ["other", "أخرى"]];
 const CAT = Object.fromEntries(CATEGORIES);
@@ -47,13 +47,13 @@ export class ExpensesView {
           this.#stat("المصاريف", Fmt.money(spent), "danger"),
           this.#stat("الربح الصافي", Fmt.money(income - spent), income - spent >= 0 ? "navy" : "danger")),
         Object.keys(byCat).length > 0 && h("ul", { class: "method-list" }, Object.entries(byCat).map(([k, v]) => h("li", { class: "method-row" }, h("span", { text: CAT[k] }), h("strong", { text: Fmt.money(v) }), h("span", { class: "muted", text: Fmt.percent(v, spent) })))),
-        !rows.length ? emptyState("لا توجد مصاريف في هذا الشهر", "fuel") :
+        !rows.length ? emptyState("لا توجد مصاريف مسجّلة في هذا الشهر.", "fuel", this.#app.store.writable && h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "إضافة مصروف" }))) :
           h("ul", { class: "ledger" }, rows.map((r) => h("li", { class: "ledger__row" },
             h("div", { class: "ledger__info" }, h("strong", { text: CAT[r.category] }), h("span", { class: "muted", text: `${r.spent_on}${r.note ? " · " + r.note : ""}` })),
             h("span", { class: "amount amount--debt", text: Fmt.money(r.amount) }),
             this.#app.store.writable && h("button", { class: "icon-btn icon-btn--sm", attrs: { "aria-label": "حذف" }, on: { click: () => this.#remove(r) } }, icon("trash", 16))))));
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#body, errorState(e, () => this.#load()));
     }
   }
 

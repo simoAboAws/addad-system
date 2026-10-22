@@ -15,6 +15,8 @@ export class Shell {
   #banner;
   #brandImg;
   #topLogo;
+  #themeBtn;
+  #onTheme = () => this.#drawTheme();
 
   constructor(app) {
     this.#app = app;
@@ -83,7 +85,7 @@ export class Shell {
       h("nav", { class: "sidebar__nav" }, items.filter((i) => !i.mobileOnly).map((it) => navLink(it, "sidebar"))),
       h("div", { class: "sidebar__foot" },
         installButton({ cls: "sidebar__link", label: "تثبيت التطبيق", labelCls: "sidebar__label", iconSize: 22 }),
-        h("button", { class: "sidebar__link", on: { click: () => this.#app.toggleTheme() } }, icon("moon", 22), h("span", { class: "sidebar__label", text: "الوضع الداكن" })),
+        this.#themeBtn = h("button", { class: "sidebar__link", on: { click: () => this.#app.toggleTheme() } }),
         user));
 
     const bottomItems = items.filter((i) => i.bottom);
@@ -104,6 +106,15 @@ export class Shell {
       sidebar, h("div", { class: "shell__content" }, topbar, this.#banner, this.#main), bottom);
     this.#refreshChrome();
     this.#refreshSync();
+    this.#drawTheme();
+    document.addEventListener("themechange", this.#onTheme);
+  }
+
+  /** زر الوضع: أيقونة ونص الوضع اللي رح ينتقل إله */
+  #drawTheme() {
+    const dark = this.#app.isDark;
+    mount(this.#themeBtn, icon(dark ? "sun" : "moon", 22), h("span", { class: "sidebar__label", text: dark ? "الوضع الفاتح" : "الوضع الداكن" }));
+    this.#themeBtn.setAttribute("aria-label", dark ? "التبديل إلى الوضع الفاتح" : "التبديل إلى الوضع الداكن");
   }
 
   setView(view, title) {
@@ -159,6 +170,7 @@ export class Shell {
   }
 
   destroy() {
+    document.removeEventListener("themechange", this.#onTheme);
     this.#view?.destroy?.();
     clear(this.#el);
   }

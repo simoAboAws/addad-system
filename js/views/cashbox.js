@@ -1,7 +1,7 @@
 // صندوق الدورة: كل اللي انقبض من يوم القراءة ليوم القراءة اللي بعده، ومطابقة الكاش المعدود
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, field, input, busy, emptyState, sectionTitle, spinner, badge, METHODS } from "../ui/components.js";
+import { Toast, field, input, busy, emptyState, sectionTitle, spinner, badge, METHODS, errorState } from "../ui/components.js";
 import { Exporter } from "../core/exporter.js";
 
 export class CashboxView {
@@ -36,7 +36,7 @@ export class CashboxView {
       this.#cycleId ??= (pending ?? cycles[0]).id;
       await this.#load();
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "يتطلب صندوق الدورة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#body, errorState(e, () => this.#init(), "يتطلب صندوق الدورة اتصالاً بالإنترنت"));
     }
   }
 

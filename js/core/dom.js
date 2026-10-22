@@ -52,7 +52,7 @@ export function mount(el, ...children) {
   return append(el, children);
 }
 
-// أيقونات خطّية 24×24
+// أيقونات خطّية 24×24 (نمط Lucide بخطوط نحيفة)
 const ICONS = {
   home: ["M3 10.5 12 3l9 7.5", "M5 9.5V21h5v-6h4v6h5V9.5"],
   users: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
@@ -125,7 +125,7 @@ export function icon(name, size = 22, cls = "") {
   const paths = ICONS[name] ?? ICONS.more;
   return svgEl("svg", {
     viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
-    "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", class: `icon ${cls}`.trim(), "aria-hidden": "true",
+    "stroke-width": 1.75, "stroke-linecap": "round", "stroke-linejoin": "round", class: `icon ${cls}`.trim(), "aria-hidden": "true",
   }, ...paths.map((d) => svgEl("path", { d })));
 }
 

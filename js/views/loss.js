@@ -1,7 +1,7 @@
 // (ميزة مخفية) كشف الفاقد: العداد الرئيسي للمولد مقابل مجموع استهلاك الزبائن
 import { h, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, field, input, busy, emptyState, sectionTitle, spinner } from "../ui/components.js";
+import { Toast, field, input, busy, emptyState, sectionTitle, spinner, errorState } from "../ui/components.js";
 
 export class LossView {
   #app;
@@ -66,7 +66,7 @@ export class LossView {
                 h("strong", { class: pct !== null && pct > 10 ? "text-danger" : "", text: r.loss === null ? "—" : `${Fmt.num(Math.round(r.loss * 10) / 10)} (${pct}%)` }));
             })));
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#body, errorState(e, () => this.#load()));
     }
   }
 }

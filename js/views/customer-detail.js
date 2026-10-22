@@ -1,7 +1,7 @@
 // تفاصيل الزبون: الرصيد، الالتزام، العمليات، الحركات (الدفتر)، القراءات وتعديلاتها
 import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge } from "../ui/components.js";
+import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge, errorState } from "../ui/components.js";
 import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
 import { Billing } from "../core/billing.js";
@@ -87,7 +87,7 @@ export class CustomerDetail {
     } catch (e) {
       // بدون نت: التفاصيل المحفوظة على الجهاز من آخر مزامنة
       const saved = e.network ? await this.#app.custHistory.get(this.#id) : null;
-      this.#data = saved ? { ...saved, offline: true } : { error: e.network ? "لم تُحفظ تفاصيل هذا المشترك على الجهاز بعد. يُرجى فتحها مرة واحدة أثناء الاتصال بالإنترنت" : e.message };
+      this.#data = saved ? { ...saved, offline: true } : { failure: e, error: e.network ? "لم تُحفظ تفاصيل هذا المشترك على الجهاز بعد. يُرجى فتحها مرة واحدة أثناء الاتصال بالإنترنت" : e.message };
     }
     this.#loading = false;
     this.update();
@@ -136,7 +136,7 @@ export class CustomerDetail {
   #body(c) {
     if (this.#tab === "info") return this.#info(c);
     if (!this.#data) return h("div", { class: "center-pad" }, spinner());
-    if (this.#data.error) return h("p", { class: "muted center-pad", text: this.#data.error });
+    if (this.#data.error) return errorState(this.#data.failure, () => { this.#data = null; this.update(); this.#load(); }, "لم تُحفظ تفاصيل هذا المشترك على الجهاز بعد، ويلزم فتحها مرة واحدة أثناء الاتصال بالإنترنت");
     const note = this.#data.local ? h("p", { class: "offline-note", text: "مشترك جديد بانتظار المزامنة: الحركات المعروضة مسجّلة على هذا الجهاز" })
       : this.#data.offline && h("p", { class: "offline-note", text: "غير متصل: البيانات من آخر مزامنة على هذا الجهاز" });
     return [note, this.#tab === "ledger" ? this.#ledger() : this.#readings(c)];

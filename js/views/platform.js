@@ -2,7 +2,7 @@
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { logoEditor } from "./settings.js";
-import { Modal, Toast, field, input, select, formData, busy, emptyState, spinner, badge, sectionTitle } from "../ui/components.js";
+import { Modal, Toast, field, input, select, formData, busy, emptyState, spinner, badge, sectionTitle, errorState } from "../ui/components.js";
 
 const SUBS = [["trial", "تجربة"], ["monthly", "شهري"], ["yearly", "سنوي"], ["lifetime", "دائم"]];
 const SUB_LABEL = Object.fromEntries(SUBS);
@@ -57,7 +57,7 @@ export class PlatformView {
           h("p", { class: "small muted ltr", text: g.user_agent ?? "" }),
           h("pre", { class: "error-item__stack ltr", text: g.stack || "—" }))))));
     } catch (e) {
-      mount(this.#errors, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#errors, errorState(e, () => this.#loadErrors()));
     }
   }
 
@@ -77,9 +77,9 @@ export class PlatformView {
       const rows = await this.#app.api.rpc("platform_companies");
       this.#names = Object.fromEntries(rows.map((c) => [c.id, c.name]));
       this.#loadErrors();
-      mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لا توجد شركات بعد. ابدأ بإضافة أول شركة.", "building"));
+      mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لا توجد شركات بعد. ابدأ بإضافة أول شركة.", "building", h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#create() } }, icon("plus", 16), h("span", { text: "إضافة شركة" }))));
     } catch (e) {
-      mount(this.#list, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#list, errorState(e, () => this.#load()));
     }
   }
 

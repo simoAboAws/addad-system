@@ -249,12 +249,32 @@ export function statusBadge(c) {
   return badge(s.label, s.cls);
 }
 
+/** حالة فاضية: أيقونة بدائرة + جملة + زر إجراء (اختياري) */
 export function emptyState(text, iconName = "list", action = null) {
-  return h("div", { class: "empty" }, icon(iconName, 40), h("p", { text }), action);
+  return h("div", { class: "empty" }, h("span", { class: "empty__icon" }, icon(iconName, 26)), h("p", { text }), action);
 }
 
+/** هيكل تحميل بلمعة بدل الدائرة اللي بتلف (نفس شكل القوائم تقريباً) */
+export function skeleton(rows = 3) {
+  return h("div", { class: "skeleton", attrs: { role: "status", "aria-busy": "true", "aria-label": "جارٍ التحميل" } },
+    Array.from({ length: rows }, () => h("div", { class: "skeleton__row" },
+      h("span", { class: "skeleton__line skeleton__line--title" }), h("span", { class: "skeleton__pill" }),
+      h("span", { class: "skeleton__line skeleton__line--sub" }))));
+}
+
+/** التحميل الافتراضي بكل الشاشات صار هيكل بلمعة */
 export function spinner() {
-  return h("div", { class: "spinner", attrs: { role: "progressbar", "aria-label": "جارٍ التحميل" } });
+  return skeleton();
+}
+
+/** حالة خطأ أنيقة جوّا القسم نفسه (الصفحة بتضل شغّالة)، مع زر إعادة المحاولة */
+export function errorState(err, retry = null, offlineText = "تتطلب هذه الصفحة اتصالاً بالإنترنت") {
+  const offline = !!err?.network;
+  return h("div", { class: `error-state ${offline ? "error-state--offline" : ""}`, attrs: { role: "alert" } },
+    h("span", { class: "error-state__icon" }, icon(offline ? "wifiOff" : "alert", 24)),
+    h("strong", { text: offline ? "لا يوجد اتصال بالإنترنت" : "تعذّر تحميل البيانات" }),
+    h("p", { text: offline ? `${offlineText}. ستُحدَّث البيانات تلقائياً عند عودة الاتصال.` : err?.message ?? String(err) }),
+    retry && h("button", { class: "btn btn--ghost btn--sm", type: "button", on: { click: retry } }, icon("refresh", 16), h("span", { text: "إعادة المحاولة" })));
 }
 
 export function balanceText(balance) {

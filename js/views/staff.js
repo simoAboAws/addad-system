@@ -1,6 +1,6 @@
 // الموظفين: إضافة حساب، صلاحيات تفصيلية، إيقاف/تفعيل، تغيير كلمة المرور
 import { h, icon, mount } from "../core/dom.js";
-import { Modal, Toast, field, input, toggle, formData, busy, emptyState, sectionTitle, spinner, badge } from "../ui/components.js";
+import { Modal, Toast, field, input, toggle, formData, busy, emptyState, sectionTitle, spinner, badge, errorState } from "../ui/components.js";
 
 export const PERMS = [
   ["readings", "إدخال القراءات"],
@@ -34,10 +34,10 @@ export class StaffView {
     try {
       this.#staff = await api.select("profiles", (q) => q.eq("company_id", store.profile.company_id).eq("role", "staff").order("created_at"));
     } catch (e) {
-      mount(this.#list, h("p", { class: "muted", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
+      mount(this.#list, errorState(e, () => this.#load()));
       return;
     }
-    if (!this.#staff.length) { mount(this.#list, emptyState("لا يوجد موظفون بعد", "userPlus")); return; }
+    if (!this.#staff.length) { mount(this.#list, emptyState("لا يوجد موظفون بعد. أنشئ حساباً لكل موظف بصلاحيات محددة.", "userPlus", this.#app.store.writable && h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "إضافة موظف" })))); return; }
     mount(this.#list, this.#staff.map((p) => this.#row(p)));
   }
 

@@ -93,7 +93,7 @@ export class Outbox extends EventTarget {
           continue;
         }
         try {
-          const result = await this.#api.rpc(item.fn, item.args);
+          const result = await this.#send(item);
           await this.#db.outboxDel(item.id);
           this.#items = this.#items.filter((i) => i.id !== item.id);
           this.dispatchEvent(new CustomEvent("synced", { detail: { item, result } }));
@@ -113,6 +113,16 @@ export class Outbox extends EventTarget {
     }
     // عمليات انضافت أثناء المزامنة
     if (this.#again) this.sync();
+  }
+
+  /** إرسال عملية: إذا الجلسة انتهت (بعد ما رجع النت مثلاً) بتتجدد مرة وحدة والعملية بتنعاد فوراً بدل ما تستنّى */
+  async #send(item) {
+    try {
+      return await this.#api.rpc(item.fn, item.args);
+    } catch (e) {
+      if (e.code !== "auth" || (await this.#api.recoverSession()) !== "ok") throw e;
+      return this.#api.rpc(item.fn, item.args);
+    }
   }
 
   /** تعديل عملية محفوظة (مثلاً تصحيح بيانات مشترك جديد رفضه السيرفر) وإعادة إرسالها */

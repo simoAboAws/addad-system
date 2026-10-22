@@ -2,7 +2,7 @@
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
-import { Modal, Toast, busy, badge, emptyState, sectionTitle, spinner, select } from "../ui/components.js";
+import { Modal, Toast, busy, badge, emptyState, sectionTitle, spinner, select, errorState } from "../ui/components.js";
 
 const STATUS = { pending: ["قيد الانتظار", "muted"], sending: ["جارٍ الإرسال", "info"], sent: ["أُرسلت", "ok"], delivered: ["تم التسليم", "ok"], failed: ["فشل الإرسال", "danger"] };
 const KIND = { reading: "فاتورة القراءة", reminder: "تذكير", broadcast: "رسالة جماعية", receipt: "إيصال" };
@@ -63,7 +63,7 @@ export class MessagesView {
       this.#messages = await api.select("messages", (q) => q.eq("company_id", store.profile.company_id).order("created_at", { ascending: false }).limit(300),
         "id, kind, status, phone, body, parts, error, created_at, sent_at, cycle_id, customer_id, dlr_status");
     } catch (e) {
-      mount(this.#cycleBox, h("p", { class: "muted", text: e.network ? "يتطلب مركز الرسائل اتصالاً بالإنترنت" : e.message }));
+      mount(this.#cycleBox, errorState(e, () => this.#load(), "يتطلب مركز الرسائل اتصالاً بالإنترنت"));
       return;
     }
     this.#drawCycle(cycle);

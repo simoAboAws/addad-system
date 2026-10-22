@@ -2,7 +2,7 @@
 import { h, mount, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { PushClient } from "../core/push.js";
-import { emptyState, spinner, sectionTitle, Toast, busy } from "../ui/components.js";
+import { emptyState, spinner, sectionTitle, Toast, busy, errorState } from "../ui/components.js";
 
 const ENTITY = { customers: "مشترك", readings: "قراءة", payments: "دفعة", company_settings: "الإعدادات", profiles: "حساب", cycles: "دورة", disconnections: "فصل/إعادة توصيل", companies: "الشركة", expenses: "مصروف", main_meter_readings: "العداد الرئيسي" };
 const ACTION = { insert: "إضافة", update: "تعديل", delete: "حذف" };
@@ -100,8 +100,7 @@ export class NotificationsView {
         this.#drawAudit(rows);
       }
     } catch (e) {
-      mount(this.#body, h("p", { class: "muted center-pad", text: e.network ? "تتطلب هذه الصفحة اتصالاً بالإنترنت" : e.message }));
-      if (!e.network) Toast.error(e.message);
+      mount(this.#body, errorState(e, () => this.#load()));
     }
   }
 

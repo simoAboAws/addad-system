@@ -241,13 +241,26 @@ class App {
     this.showLogin();
   }
 
+  get isDark() {
+    const t = document.documentElement.getAttribute("data-theme");
+    return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+
+  /** تبديل الوضع الداكن/الفاتح بانتقال سلس (View Transitions لو مدعوم، وإلا انتقال ألوان) */
   toggleTheme() {
     const root = document.documentElement;
-    const current = root.getAttribute("data-theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-    const next = current === "dark" ? "light" : "dark";
-    root.setAttribute("data-theme", next);
-    try { localStorage.setItem("addad.theme", next); } catch { /* */ }
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#07152A" : "#0B1F3A");
+    const next = this.isDark ? "light" : "dark";
+    const apply = () => {
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("addad.theme", next); } catch { /* */ }
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#070F1D" : "#0B1F3A");
+      document.dispatchEvent(new CustomEvent("themechange", { detail: { theme: next } }));
+    };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { apply(); return; }
+    if (document.startViewTransition) { document.startViewTransition(apply); return; }
+    root.classList.add("theme-anim");
+    apply();
+    setTimeout(() => root.classList.remove("theme-anim"), 400);
   }
 
   #registerServiceWorker() {

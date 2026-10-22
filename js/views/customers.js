@@ -160,7 +160,10 @@ export class CustomersView {
     clear(this.#list);
     this.#rendered = 0;
     if (!this.#results.length) {
-      this.#list.append(emptyState(this.#app.store.state.customers.length ? "لا توجد نتائج مطابقة" : "لا يوجد مشتركون بعد. ابدأ بإضافة أول مشترك.", "users"));
+      const { store } = this.#app;
+      this.#list.append(store.state.customers.length
+        ? emptyState("لا توجد نتائج مطابقة للبحث أو التصفية.", "search", h("button", { class: "btn btn--ghost btn--sm", type: "button", on: { click: () => this.#resetFilters() } }, h("span", { text: "عرض جميع المشتركين" })))
+        : emptyState("لا يوجد مشتركون بعد. ابدأ بإضافة أول مشترك.", "users", store.can("customers") && store.writable && h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "إضافة مشترك" }))));
       return;
     }
     const table = window.matchMedia("(min-width: 1024px)").matches;
@@ -225,6 +228,14 @@ export class CustomersView {
       h("span", {}, statusBadge(c)),
       h("span", {}, complianceMark(c.compliance) ?? "—"),
       h("span", {}, balanceText(c.balance)));
+  }
+
+  #resetFilters() {
+    ui.filter = "all";
+    ui.query = "";
+    const search = this.#el.querySelector(".search__input");
+    if (search) search.value = "";
+    this.#refresh();
   }
 
   #showDetail(id) {
