@@ -52,6 +52,10 @@ class App {
     }
     this.store = new Store(this.api, this.db);
     this.outbox = new Outbox(this.api, this.db);
+    // بعد أي تحديث من السيرفر: العمليات المعلّقة (ومنها المشتركين الجدد) بترجع تبيّن بالترتيب
+    this.store.afterRefresh = () => {
+      for (const it of this.outbox.items.sort((a, b) => a.seq - b.seq)) applyEffect(this.store, it);
+    };
     this.#wireOutbox();
 
     const session = await this.api.session();
@@ -133,7 +137,6 @@ class App {
       if (s === "invalid") throw e;
       await this.store.refresh();
     }
-    for (const it of this.outbox.items) applyEffect(this.store, it);
     this.custHistory.prefetch();
   }
 

@@ -1,4 +1,6 @@
-// صندوق الصادر: كل قراءة أو دفعة بتنحفظ بالجهاز أولاً بـ UUID، وبتتزامن أول ما يرجع النت.
+// صندوق الصادر: كل قراءة أو دفعة أو مشترك جديد بينحفظ بالجهاز أولاً بـ UUID، وبيتزامن أول ما يرجع النت.
+// الترتيب محفوظ: المشترك الجديد بيرتفع قبل قراءاته ودفعاته، وإذا فشل بتستنّاه عملياته.
+import { isCreate } from "./effects.js";
 
 let seqCounter = 0;
 
@@ -9,6 +11,7 @@ export class Outbox extends EventTarget {
   #syncing = false;
   #userId = null;
   #timer = null;
+  #again = false;
 
   constructor(api, db) {
     super();
@@ -29,6 +32,18 @@ export class Outbox extends EventTarget {
   get pendingCount() { return this.#items.filter((i) => i.status === "pending").length; }
   get failedCount() { return this.#items.filter((i) => i.status === "failed").length; }
   get syncing() { return this.#syncing; }
+
+  /** عملية إنشاء المشترك اللي لسا ما تزامنت (لو المشترك جديد على هالجهاز) */
+  createOf(customerId) {
+    return this.#items.find((i) => isCreate(i) && i.customer_id === customerId) ?? null;
+  }
+
+  /** العملية بتستنّى إنشاء مشتركها (اللي فشل أو لسا ما ارتفع) */
+  waitsForCustomer(item) {
+    if (isCreate(item)) return false;
+    const c = this.createOf(item.customer_id);
+    return !!c && c.seq < item.seq;
+  }
 
   pendingFor(customerId) {
     return this.#items.filter((i) => i.customer_id === customerId);
@@ -64,13 +79,19 @@ export class Outbox extends EventTarget {
   }
 
   async sync() {
-    if (this.#syncing || !this.#userId) return;
-    if (navigator.onLine === false) return;
+    if (this.#syncing) { this.#again = true; return; }
+    if (!this.#userId || navigator.onLine === false) return;
     this.#syncing = true;
+    this.#again = false;
     this.#emit();
+    // مشتركين جدد ما ارتفعوا (فشلوا أو لسا): عملياتهم بتستنّى
+    const blocked = new Set();
     try {
       for (const item of [...this.#items].sort((a, b) => a.seq - b.seq)) {
-        if (item.status !== "pending") continue;
+        if (item.status !== "pending" || blocked.has(item.customer_id)) {
+          if (isCreate(item)) blocked.add(item.customer_id);
+          continue;
+        }
         try {
           const result = await this.#api.rpc(item.fn, item.args);
           await this.#db.outboxDel(item.id);
@@ -80,6 +101,7 @@ export class Outbox extends EventTarget {
           if (e.network || e.code === "auth") break;
           item.status = "failed";
           item.error = e.message;
+          if (isCreate(item)) blocked.add(item.customer_id);
           await this.#db.outboxPut(item);
           this.dispatchEvent(new CustomEvent("failed", { detail: { item, error: e } }));
         }
@@ -89,6 +111,19 @@ export class Outbox extends EventTarget {
       this.#syncing = false;
       this.#emit();
     }
+    // عمليات انضافت أثناء المزامنة
+    if (this.#again) this.sync();
+  }
+
+  /** تعديل عملية محفوظة (مثلاً تصحيح بيانات مشترك جديد رفضه السيرفر) وإعادة إرسالها */
+  async update(id, patch) {
+    const item = this.#items.find((i) => i.id === id);
+    if (!item) return null;
+    Object.assign(item, patch, { status: "pending", error: null });
+    await this.#db.outboxPut(item);
+    this.#emit();
+    this.sync();
+    return item;
   }
 
   async retry(id) {

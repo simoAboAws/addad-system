@@ -2,6 +2,7 @@
 import { h, uuid } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Billing } from "../core/billing.js";
+import { applyEffect } from "../core/effects.js";
 import { Modal, Toast, field, input, toggle, formData, busy, METHODS, balanceText } from "../ui/components.js";
 
 // ---------- تسجيل دفعة ----------
@@ -27,7 +28,7 @@ export async function openPaymentModal(app, customer) {
   const receipt = toggle("receipt", store.state.settings?.receipt_sms, "إرسال إيصال SMS إلى المشترك");
   const err = h("p", { class: "field__error" });
   const form = h("form", { class: "stack" },
-    h("div", { class: "pay-head" }, h("strong", { text: customer.name }), h("span", { class: "muted", text: `رقم الحساب ${customer.account_no}` }),
+    h("div", { class: "pay-head" }, h("strong", { text: customer.name }), h("span", { class: "muted", text: `رقم الحساب ${Fmt.account(customer)}` }),
       h("div", {}, h("span", { class: "muted", text: "الرصيد: " }), balanceText(balance))),
     field("المبلغ (₪)", amount),
     balance > 0 && h("div", { class: "chips-row" },
@@ -69,11 +70,14 @@ export async function openPaymentModal(app, customer) {
 }
 
 // ---------- زبون جديد / تعديل ----------
+// المشترك الجديد بينحفظ على الجهاز أولاً (حتى بدون نت) وبيرتفع للسيرفر من صندوق الصادر.
+// مشترك جديد لسا ما تزامن (_temp): التعديل بيصير على العملية المحفوظة نفسها.
 export async function openCustomerForm(app, customer = null) {
-  const { store, api } = app;
+  const { store, api, outbox } = app;
   if (!store.writable) return Toast.error("انتهى الاشتراك، والنظام متاح للاطلاع فقط");
-  const isNew = !customer;
-  const c = customer ?? {};
+  const op = customer?._temp ? outbox.createOf(customer.id) : null;
+  const isNew = !customer || !!op;
+  const c = op ? { ...customer, ...op.args.p } : customer ?? {};
   const s = store.state.settings ?? {};
   const err = h("p", { class: "field__error" });
   const form = h("form", { class: "form-grid" },
@@ -83,15 +87,16 @@ export async function openCustomerForm(app, customer = null) {
     field("رقم العداد", input({ name: "meter_no", value: c.meter_no, dir: "ltr" })),
     field("العنوان", input({ name: "address", value: c.address })),
     field("ترتيب الجولة", input({ name: "route_order", value: c.route_order ?? "", inputmode: "numeric", dir: "ltr" }), { hint: "ترتيب المشترك في جولة القراءات" }),
-    isNew && field("قراءة العداد الحالية", input({ name: "initial_reading", value: "0", inputmode: "decimal", dir: "ltr" }), { hint: "تُحتسب الفاتورة الأولى ابتداءً من هذه القراءة" }),
-    isNew && field("مستحقات سابقة (₪)", input({ name: "opening_balance", value: "0", inputmode: "decimal", dir: "ltr" }), { hint: "في حال وجود مبلغ مستحق سابقاً" }),
+    isNew && field("قراءة العداد الحالية", input({ name: "initial_reading", value: Fmt.plain(c.initial_reading ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "تُحتسب الفاتورة الأولى ابتداءً من هذه القراءة" }),
+    isNew && field("مستحقات سابقة (₪)", input({ name: "opening_balance", value: Fmt.plain(c.opening_balance ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "في حال وجود مبلغ مستحق سابقاً" }),
     store.isAdmin && h("div", { class: "field field--full" }, toggle("is_special", c.is_special, `مشترك استثنائي (سعر الكيلو ${Fmt.num(s.price_special)} ₪)`)),
-    isNew && h("div", { class: "field field--full" }, toggle("charge_fee", true, `إضافة رسوم اشتراك جديد (${Fmt.money(s.new_sub_fee)})`)),
+    isNew && h("div", { class: "field field--full" }, toggle("charge_fee", c.charge_fee ?? true, `إضافة رسوم اشتراك جديد (${Fmt.money(s.new_sub_fee)})`)),
     field("ملاحظات", h("textarea", { class: "input", name: "notes", value: c.notes ?? "", attrs: { rows: 2 } }), { cls: "field--full" }),
+    op?.error && h("p", { class: "alert alert--danger field--full", text: `رفض الخادم إضافة المشترك: ${op.error}. يُرجى تصحيح البيانات ثم الحفظ لإعادة المحاولة.` }),
     err);
 
   let modal;
-  const save = h("button", { class: "btn btn--primary", text: isNew ? "إضافة المشترك" : "حفظ التعديلات", type: "button" });
+  const save = h("button", { class: "btn btn--primary", text: !customer ? "إضافة المشترك" : "حفظ التعديلات", type: "button" });
   save.addEventListener("click", () => busy(save, async () => {
     const d = formData(form);
     if (!d.name) { err.textContent = "الاسم مطلوب"; return; }
@@ -103,11 +108,16 @@ export async function openCustomerForm(app, customer = null) {
       route_order: d.route_order ? Number(Fmt.digits(d.route_order)) : undefined,
     };
     if (store.isAdmin) payload.is_special = d.is_special;
-    if (isNew) Object.assign(payload, {
-      initial_reading: Number(Fmt.digits(d.initial_reading)) || 0,
-      opening_balance: Number(Fmt.digits(d.opening_balance)) || 0,
-      charge_fee: d.charge_fee,
-    });
+    if (isNew) {
+      Object.assign(payload, {
+        initial_reading: Number(Fmt.digits(d.initial_reading)) || 0,
+        opening_balance: Number(Fmt.digits(d.opening_balance)) || 0,
+        charge_fee: d.charge_fee,
+      });
+      const row = await saveNewCustomer(app, payload, op, err);
+      if (row) modal.close(row);
+      return;
+    }
     try {
       const res = await api.rpc("save_customer", { p: payload });
       const row = await store.refreshCustomer(res.customer.id);
@@ -119,6 +129,70 @@ export async function openCustomerForm(app, customer = null) {
   }));
   modal = new Modal({ title: isNew ? "مشترك جديد" : "تعديل بيانات المشترك", body: form, size: "lg", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", type: "button", on: { click: () => modal.close() } }), save] });
   return modal.open();
+}
+
+/** إضافة مشترك جديد عبر صندوق الصادر. بيرجع صف المشترك، أو null إذا رفضه السيرفر (والسبب بـ err) */
+async function saveNewCustomer(app, payload, op, err) {
+  const { store, outbox } = app;
+  const label = `مشترك جديد: ${payload.name}`;
+  if (op) {
+    // تصحيح مشترك جديد لسا ما تزامن: نفس المعرّف، والعملية بترجع للانتظار
+    payload.new_id = op.customer_id;
+    await outbox.update(op.id, { args: { p: payload }, label });
+    rebuildTemp(app, op.customer_id);
+    Toast.ok("تم حفظ التعديلات، وستُعاد محاولة إضافة المشترك");
+    return store.customer(op.customer_id);
+  }
+  // حد الباقة: فحص أولي على الجهاز (السيرفر بيتحقق كمان وقت المزامنة)
+  const max = store.state.company?.max_customers;
+  if (max && store.state.customers.filter((x) => x.status !== "archived").length >= max) {
+    err.textContent = `تم بلوغ الحد الأقصى للمشتركين في باقتك (${max}). يُرجى التواصل مع مطوّر المنصة لترقية الباقة`;
+    return null;
+  }
+  const id = uuid();
+  payload.new_id = id;
+  const item = await outbox.add({ id, kind: "customer", fn: "save_customer", customer_id: id, label, args: { p: payload } }, { sync: false });
+  applyEffect(store, item);
+  const offlineMsg = "حُفظ المشترك على الجهاز برقم حساب مؤقت، وستتم مزامنته تلقائياً عند عودة الاتصال بالإنترنت";
+  if (navigator.onLine === false) { Toast.show(offlineMsg, { type: "warn", timeout: 6000 }); return store.customer(id); }
+  outbox.sync();
+  const res = await outbox.waitFor(id);
+  if (res.error && !res.error.network) {
+    // رفض السيرفر والنموذج لسا مفتوح: بنشيل العملية وبنعرض السبب للتصحيح
+    await outbox.discard(id);
+    store.removeCustomer(id);
+    err.textContent = res.error.message;
+    return null;
+  }
+  if (res.result) {
+    const row = await store.refreshCustomer(id).catch(() => null);
+    Toast.ok("تمت إضافة المشترك");
+    return row ?? store.customer(id);
+  }
+  Toast.show(offlineMsg, { type: "warn", timeout: 6000 });
+  return store.customer(id);
+}
+
+/** إعادة بناء الصف المؤقت بعد تعديل بياناته: الإنشاء أولاً، وبعده قراءاته ودفعاته بالترتيب */
+export function rebuildTemp(app, customerId) {
+  const { store, outbox } = app;
+  store.removeCustomer(customerId);
+  for (const it of outbox.pendingFor(customerId).sort((a, b) => a.seq - b.seq)) applyEffect(store, it);
+}
+
+/** حذف مشترك جديد لسا ما تزامن: عمليته وكل عملياته المعلّقة بتنحذف من الجهاز */
+export async function discardTempCustomer(app, customerId) {
+  const { store, outbox } = app;
+  const n = outbox.pendingFor(customerId).length;
+  const ok = await Modal.confirm({
+    title: "حذف المشترك الجديد",
+    text: `سيُحذف المشترك من هذا الجهاز${n > 1 ? ` مع ${n - 1} عملية مرتبطة به (قراءات ودفعات)` : ""}، ولن يصل إلى الخادم.`,
+    danger: true, confirmText: "حذف",
+  });
+  if (!ok) return false;
+  for (const it of outbox.pendingFor(customerId)) await outbox.discard(it.id);
+  store.removeCustomer(customerId);
+  return true;
 }
 
 // ---------- تعديل قراءة (السبب إجباري) ----------
@@ -188,7 +262,8 @@ export async function toggleConnection(app, customer) {
 
 // ---------- تذكير SMS ----------
 export async function sendReminders(app, customers) {
-  const withPhone = customers.filter((c) => c.phone);
+  // المشترك الجديد اللي لسا ما تزامن ما إله رسائل على السيرفر
+  const withPhone = customers.filter((c) => c.phone && !c._temp);
   if (!withPhone.length) return Toast.error("لا توجد أرقام جوال مسجّلة لهؤلاء المشتركين");
   const s = app.store.state.settings;
   const sample = s.reminder_template.replace("{المجموع}", Fmt.plain(Math.max(0, withPhone[0].balance))).replace("{رقم_التحويل}", s.transfer_number).replace("{الاسم}", withPhone[0].name);

@@ -46,7 +46,7 @@ export class RoundView {
   #buildOrder() {
     this.#order = this.#app.store.state.customers
       .filter((c) => c.status !== "archived")
-      .sort((a, b) => a.route_order - b.route_order || a.account_no - b.account_no);
+      .sort((a, b) => a.route_order - b.route_order || (a.account_no ?? Infinity) - (b.account_no ?? Infinity));
   }
 
   get #c() {
@@ -92,7 +92,7 @@ export class RoundView {
       h("div", { class: "round__who" },
         h("div", {},
           h("h2", { class: "round__name" }, c.name, c.is_special && starMark()),
-          h("p", { class: "muted" }, `رقم الحساب ${c.account_no}`, c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
+          h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
         h("div", { class: "round__badges" },
           c.status === "disconnected" && badge("مفصول", "dark"),
           already && badge("تمت القراءة", "ok"),
@@ -256,7 +256,7 @@ export class RoundView {
       const rows = smartFilter(this.#order.map((x) => store.customer(x.id) ?? x), search.value);
       mount(list, rows.slice(0, 200).map((c) => h("li", {},
         h("button", { class: "pick-list__btn", on: { click: () => { modal.close(); this.#go(this.#order.findIndex((o) => o.id === c.id)); } } },
-          h("span", { class: "muted", text: `#${c.account_no}` }), h("strong", { text: c.name }),
+          h("span", { class: "muted", text: c.account_no ? `#${c.account_no}` : "مؤقت" }), h("strong", { text: c.name }),
           h("span", { class: c.read_this_cycle ? "text-ok" : "muted", text: c.read_this_cycle ? Fmt.num(c.current_value) : "لم تتم" }, c.read_this_cycle && icon("check", 16))))));
     };
     search.addEventListener("input", draw);

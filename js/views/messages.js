@@ -162,7 +162,7 @@ export class MessagesView {
     send.addEventListener("click", () => busy(send, async () => {
       const body = text.value.trim();
       if (!body) { Toast.error("يُرجى كتابة نص الرسالة"); return; }
-      const all = this.#app.store.state.customers.filter((c) => c.phone && c.status !== "archived");
+      const all = this.#app.store.state.customers.filter((c) => c.phone && c.status !== "archived" && !c._temp);
       const targets = {
         all: all.filter((c) => c.status === "active"), debt: all.filter((c) => c.balance > 0),
         late: all.filter((c) => c.pay_status === "late"), disconnected: all.filter((c) => c.status === "disconnected"),

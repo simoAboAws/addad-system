@@ -32,7 +32,7 @@ export class Exporter {
 
   static customerRow(c) {
     return {
-      "رقم الحساب": c.account_no, "الاسم": c.name, "رقم الهوية": c.national_id ?? "", "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
+      "رقم الحساب": Fmt.account(c), "الاسم": c.name, "رقم الهوية": c.national_id ?? "", "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
       "استثنائي": c.is_special ? "نعم" : "", "الحالة": STATUS[c.status], "حالة الدفع": PAY[c.pay_status] ?? "",
       "الرصيد": Number(c.balance), "آخر قراءة": c.last_value ?? "", "قراءة الدورة الحالية": c.current_value ?? "",
       "فاتورة الدورة الحالية": c.current_invoice ?? "", "أيام التأخير": c.late_days ?? "", "الالتزام": COMP[c.compliance] ?? "",

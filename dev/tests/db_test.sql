@@ -127,6 +127,18 @@ do $$ begin
   assert (select count(*) from ledger) = 0, 'isolation ledger';
   assert (select count(*) from companies) = 1, 'isolation companies';
 end $$;
+-- مشترك جديد من جهاز بدون نت (المرحلة 3): نفس المعرّف مرتين = مشترك واحد ورسوم مرة وحدة، ورقم الحساب من السيرفر
+do $$ declare r1 jsonb; r2 jsonb; nid uuid := 'c0000000-0000-0000-0000-000000000001'; begin
+  r1 := save_customer(jsonb_build_object('new_id', nid, 'name', 'جديد بدون نت', 'national_id', '987654321', 'initial_reading', 1415.5, 'opening_balance', 5));
+  r2 := save_customer(jsonb_build_object('new_id', nid, 'name', 'جديد بدون نت', 'national_id', '987654321', 'initial_reading', 1415.5, 'opening_balance', 5));
+  assert r1 -> 'customer' ->> 'id' = nid::text, 'client id kept';
+  assert r2 ->> 'status' = 'duplicate', r2::text;
+  assert (r1 -> 'customer' ->> 'account_no')::int = 1, 'server account no';
+  assert (select count(*) from customers where id = nid) = 1, 'no duplicate customer';
+  assert (select count(*) from ledger where customer_id = nid and kind = 'new_sub_fee') = 1, 'fee once';
+  assert (select initial_reading from customers where id = nid) = 1415.5, 'reading kept as is';
+  assert customer_balance(nid) = 55, 'fee 50 + opening 5';
+end $$;
 -- المفتاح ممنوع
 do $$ begin perform * from company_secrets; raise exception 'secret readable';
 exception when insufficient_privilege then null; end $$;

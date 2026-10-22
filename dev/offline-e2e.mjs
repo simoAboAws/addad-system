@@ -1,4 +1,5 @@
-// تجربة العمل بدون إنترنت: جلسة مفتوحة بدون نت، تفاصيل الزبائن بدون نت، والمزامنة بين جهازين بدون نت.
+// تجربة العمل بدون إنترنت: جلسة مفتوحة بدون نت، تفاصيل الزبائن بدون نت، والمزامنة بين جهازين بدون نت،
+// ومشترك جديد بدون نت (المرحلة 3): قراءة ودفعة وكشف قبل المزامنة، ورقم حساب رسمي بعدها.
 //   CHROMIUM=... node offline-e2e.mjs   → صور بـ dev/out/offline-*.png
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
@@ -198,6 +199,111 @@ const left = await S.p.evaluate(() => document.querySelectorAll(".outbox-item").
 const failed = await S.p.evaluate(() => document.querySelectorAll(".outbox-item .badge--danger").length);
 check(left === 0 && failed === 0, `صندوق الموظف فاضي وبدون فشل (${left}/${failed})`);
 await S.p.screenshot({ path: `${OUT}offline-7-staff-synced.png` });
+
+// ================= مشترك جديد بدون نت (المرحلة 3) =================
+// نافذة رسالة المزامنة من فوق لسا مفتوحة
+while (await S.p.$(".modal.is-open")) { await S.p.keyboard.press("Escape"); await S.p.waitForTimeout(300); }
+await S.ctx.setOffline(true);
+await S.p.evaluate(() => { location.hash = "#/customers"; });
+await S.p.waitForSelector(".list-pane");
+await S.p.click("text=مشترك جديد");
+await S.p.waitForSelector(".modal.is-open");
+await S.p.fill('.modal input[name="name"]', "سامر خليل");
+await S.p.fill('.modal input[name="phone"]', "0599111222");
+await S.p.fill('.modal input[name="national_id"]', "401234567");
+await S.p.fill('.modal input[name="initial_reading"]', "1415.5");
+await S.p.click(".modal >> text=إضافة المشترك");
+await S.p.waitForSelector(".modal", { state: "detached" });
+await S.p.waitForTimeout(400);
+const newId = S.p.url().split("/customer/")[1];
+check(/^[0-9a-f-]{36}$/.test(newId ?? ""), "المشترك الجديد انحفظ على الجهاز وانفتحت صفحته بدون نت");
+let det = await S.p.textContent(".detail");
+check(det.includes("رقم الحساب مؤقت") && det.includes("50 ₪"), "رقم حساب مؤقت ورسوم الاشتراك (50) ظاهرين قبل المزامنة");
+check(det.includes("رسوم اشتراك جديد"), "الحركات المحلية: رسوم الاشتراك");
+// دفعة بدون نت
+await S.p.click(".detail >> text=تسجيل دفعة");
+await S.p.waitForSelector(".modal.is-open");
+await S.p.fill('.modal input[name="amount"]', "20");
+await S.p.click(".modal >> text=تسجيل الدفعة");
+await S.p.waitForSelector(".modal", { state: "detached" });
+// قراءة بدون نت من الجولة
+await S.p.evaluate((id) => { location.hash = `#/round/${id}`; }, newId);
+await S.p.waitForSelector(".numpad");
+check((await S.p.textContent(".round__card")).includes("1,415.5") || (await S.p.textContent(".round__card")).includes("1415.5"), "الجولة: القراءة السابقة 1415.5 بدون تقريب");
+await typeOnPad(S.p, "1425.5"); await S.p.click(".round__save"); await S.p.waitForTimeout(400);
+await S.p.evaluate((id) => { location.hash = `#/customer/${id}`; }, newId);
+await S.p.waitForSelector(".detail");
+await S.p.waitForTimeout(300);
+det = await S.p.textContent(".detail");
+check(det.includes("فاتورة الدورة") && det.includes("دفعة"), "الكشف المحلي فيه الفاتورة والدفعة قبل المزامنة");
+await S.p.screenshot({ path: `${OUT}offline-8-new-customer-offline.png` });
+await S.p.evaluate(() => { location.hash = "#/outbox"; });
+await S.p.waitForSelector(".outbox-item");
+check((await S.p.$$(".outbox-item")).length === 3, "صندوق الصادر: المشترك + الدفعة + القراءة");
+await S.p.screenshot({ path: `${OUT}offline-9-outbox-new-customer.png` });
+// رجع النت: المشترك بيرتفع أول، وبعده دفعته وقراءته
+await S.ctx.setOffline(false);
+await S.p.evaluate(() => window.dispatchEvent(new Event("online")));
+let srv = [];
+for (let i = 0; i < 20; i++) {
+  await sleep(500);
+  srv = (await call(`/rest/v1/customer_overview?select=id,account_no,initial_reading,balance,current_value&id=eq.${newId}`, bossTok, null, "GET")).data ?? [];
+  if (srv[0]?.current_value != null) break;
+}
+const nc = srv[0];
+check(!!nc && nc.account_no === 5, `المشترك وصل للسيرفر بنفس المعرّف ورقم حساب رسمي (${nc?.account_no})`);
+check(Number(nc?.initial_reading) === 1415.5 && Number(nc?.current_value) === 1425.5, `القراءات بدون تقريب (${nc?.initial_reading} ← ${nc?.current_value})`);
+// 50 رسوم + 10 فاتورة (10 كيلو × 1) − 20 دفعة = 40
+check(Number(nc?.balance) === 40, `الرصيد على السيرفر: رسوم + فاتورة − دفعة (${nc?.balance})`);
+await S.p.waitForTimeout(1200);
+check((await S.p.$$(".outbox-item")).length === 0, "صندوق الموظف فاضي بعد مزامنة المشترك الجديد");
+await S.p.evaluate((id) => { location.hash = `#/customer/${id}`; }, newId);
+await S.p.waitForSelector(".detail");
+await S.p.waitForTimeout(800);
+check((await S.p.textContent(".detail")).includes("رقم الحساب 5"), "بعد المزامنة: بيظهر رقم الحساب الرسمي");
+await S.p.screenshot({ path: `${OUT}offline-10-new-customer-synced.png` });
+// نفس المشترك مرة ثانية للسيرفر (جهاز ثاني عنده نفس العملية): ما بيتكرر
+const again = await call("/rest/v1/rpc/save_customer", bossTok, { p: { new_id: newId, name: "سامر خليل", national_id: "401234567" } });
+check(again.data?.status === "duplicate", "نفس المعرّف مرتين: ما في تكرار ولا رسوم مرتين");
+
+// السيرفر رفض المشترك (رقم هوية مكرر): بيظهر «فشلت» مع السبب، وعملياته بتستنّى، والتصحيح بيعيد المحاولة
+await S.ctx.setOffline(true);
+await S.p.evaluate(() => { location.hash = "#/customers"; });
+await S.p.waitForSelector(".list-pane");
+await S.p.click("text=مشترك جديد");
+await S.p.waitForSelector(".modal.is-open");
+await S.p.fill('.modal input[name="name"]', "رامي ناصر");
+await S.p.fill('.modal input[name="national_id"]', "401234567");
+await S.p.click(".modal >> text=إضافة المشترك");
+await S.p.waitForSelector(".modal", { state: "detached" });
+await S.p.waitForTimeout(300);
+const dupId = S.p.url().split("/customer/")[1];
+await S.p.click(".detail >> text=تسجيل دفعة");
+await S.p.fill('.modal input[name="amount"]', "5");
+await S.p.click(".modal >> text=تسجيل الدفعة");
+await S.p.waitForSelector(".modal", { state: "detached" });
+await S.p.evaluate(() => { location.hash = "#/outbox"; });
+await S.ctx.setOffline(false);
+await S.p.evaluate(() => window.dispatchEvent(new Event("online")));
+await S.p.waitForSelector(".outbox-item .badge--danger", { timeout: 10000 });
+const obx = await S.p.textContent(".outbox-list");
+check(obx.includes("رقم الهوية مسجّل لمشترك آخر") && obx.includes("بانتظار إضافة المشترك"), "الرفض: السبب ظاهر والدفعة بتستنّى المشترك");
+await S.p.screenshot({ path: `${OUT}offline-11-rejected.png` });
+await S.p.click(".outbox-item >> text=تعديل البيانات");
+await S.p.waitForSelector(".modal.is-open");
+check((await S.p.textContent(".modal.is-open")).includes("رفض الخادم إضافة المشترك"), "نموذج التصحيح بيبيّن سبب الرفض");
+await S.p.fill('.modal input[name="national_id"]', "402222222");
+await S.p.click(".modal >> text=حفظ التعديلات");
+await S.p.waitForSelector(".modal", { state: "detached" });
+let dup = [];
+for (let i = 0; i < 20; i++) {
+  await sleep(500);
+  dup = (await call(`/rest/v1/customer_overview?select=account_no,national_id,balance&id=eq.${dupId}`, bossTok, null, "GET")).data ?? [];
+  if (dup[0] && Number(dup[0].balance) === 45) break;
+}
+check(dup[0]?.account_no === 6 && dup[0]?.national_id === "402222222" && Number(dup[0]?.balance) === 45, `بعد التصحيح: انضاف برقم 6 وارتفعت دفعته (${JSON.stringify(dup[0])})`);
+await S.p.waitForTimeout(800);
+check((await S.p.$$(".outbox-item")).length === 0, "صندوق الصادر فاضي بعد التصحيح");
 
 await browser.close();
 if (errors.length) { console.log("أخطاء:"); errors.forEach((e) => console.log("  " + e)); }

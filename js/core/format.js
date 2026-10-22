@@ -24,6 +24,11 @@ export class Fmt {
     return `${sign}${s} ₪`;
   }
 
+  /** رقم الحساب، أو «مؤقت» لمشترك جديد لسا ما تزامن (السيرفر بيعطي الرقم الرسمي) */
+  static account(c) {
+    return c?.account_no ?? "مؤقت";
+  }
+
   /** قيمة خام بدون فواصل (للحقول والرسائل) */
   static plain(x) {
     return String(Math.round(Number(x) * 1000) / 1000);

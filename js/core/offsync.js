@@ -1,10 +1,10 @@
 // المزامنة بدون إنترنت بين أجهزة نفس الشركة (زي «شحنة»): QR متحرك، أو ملف، أو رسالة SMS.
-// بتنقل العمليات المعلّقة (قراءات ودفعات) من جهاز لجهاز. الدمج حسب رقم العملية (UUID):
+// بتنقل العمليات المعلّقة (مشتركين جدد وقراءات ودفعات) من جهاز لجهاز. الدمج حسب رقم العملية (UUID):
 // الموجود ما بيتكرر، والسيرفر كمان بيتجاهل التكرار، فما في خطر إنها تنحسب مرتين.
-import { applyEffect } from "./effects.js";
+import { applyEffect, isCreate } from "./effects.js";
 
 const PREFIX = "AD1";
-const ALLOWED = new Set(["submit_reading", "record_payment"]); // تعديل القراءة ما بينتقل (للمدير وعنده نت)
+const ALLOWED = new Set(["submit_reading", "record_payment", "save_customer"]); // تعديل القراءة ما بينتقل (للمدير وعنده نت)
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -45,30 +45,37 @@ export class OffSync {
     return new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes)).slice(0, 8);
   }
 
-  /** العمليات اللي بتنبعت: المعلّقة بهالجهاز (قراءات ودفعات) */
+  /** العمليات اللي بتنبعت: المعلّقة بهالجهاز (مشتركين جدد، قراءات، دفعات) بترتيبها */
   collect() {
-    return this.#app.outbox.items.filter((i) => ALLOWED.has(i.fn) && i.status !== "done")
+    return this.#app.outbox.items.filter((i) => ALLOWED.has(i.fn) && (i.fn !== "save_customer" || isCreate(i)) && i.status !== "done")
+      .sort((a, b) => a.seq - b.seq)
       .map(({ id, kind, fn, args, label, customer_id, created_at }) => ({ id, kind, fn, args, label, customer_id, created_at }));
   }
 
   // شكل مختصر للنقل (عشان رمز الـ QR يكون أقصر): رقم العملية والزبون بيتشالوا من args لأنهم مكررين
   static #pack(it) {
+    if (isCreate(it)) return [it.id, "c", it.customer_id, it.created_at, it.args.p];
     const { p_client_uuid: _u, p_customer: _c, ...rest } = it.args;
     return [it.id, it.fn === "submit_reading" ? "r" : "p", it.customer_id, it.created_at, rest];
   }
 
-  #unpack([id, f, customerId, createdAt, rest]) {
+  #unpack([id, f, customerId, createdAt, rest], names) {
+    if (f === "c") {
+      names[customerId] = rest?.name;
+      return { id, fn: "save_customer", kind: "customer", customer_id: customerId, created_at: createdAt, label: `مشترك جديد: ${rest?.name ?? ""}`, args: { p: rest } };
+    }
     const fn = f === "r" ? "submit_reading" : f === "p" ? "record_payment" : String(f);
-    const name = this.#app.store.customer(customerId)?.name ?? "مشترك";
+    const name = this.#app.store.customer(customerId)?.name ?? names[customerId] ?? "مشترك";
     const label = fn === "submit_reading" ? `قراءة ${name}` : `دفعة ${Number(rest?.p_amount ?? 0)} ₪ من ${name}`;
     return { id, fn, kind: fn === "submit_reading" ? "reading" : "payment", customer_id: customerId, created_at: createdAt, label,
       args: { ...rest, p_client_uuid: id, p_customer: customerId } };
   }
 
   static summary(items) {
+    const c = items.filter((i) => i.fn === "save_customer").length;
     const r = items.filter((i) => i.fn === "submit_reading").length;
     const p = items.filter((i) => i.fn === "record_payment").length;
-    return [r && `قراءات ${r}`, p && `دفعات ${p}`].filter(Boolean).join("، ") || "لا توجد عمليات";
+    return [c && `مشتركون جدد ${c}`, r && `قراءات ${r}`, p && `دفعات ${p}`].filter(Boolean).join("، ") || "لا توجد عمليات";
   }
 
   async encode(items) {
@@ -125,7 +132,8 @@ export class OffSync {
     if (flag === "Z" && !window.DecompressionStream) throw new Error("لا يستطيع هذا الجهاز قراءة الرمز (يلزم تحديث نظام التشغيل)");
     const p = JSON.parse(dec.decode(flag === "Z" ? await zip(body, true) : body));
     if (p.cid !== this.#companyId) throw new Error("هذا الرمز يخص شركة أخرى");
-    if (p.v === 2) p.items = (p.i ?? []).map((x) => this.#unpack(x));
+    const names = {};
+    if (p.v === 2) p.items = (p.i ?? []).map((x) => this.#unpack(x, names));
     return p;
   }
 
@@ -134,18 +142,29 @@ export class OffSync {
     const { outbox, store } = this.#app;
     const mine = new Set(outbox.items.map((i) => i.id));
     const res = { add: [], same: 0, skipped: [], warn: [] };
+    const fresh = new Set(); // مشتركين جدد جايين بنفس الرمز
     for (const it of payload.items ?? []) {
-      if (!ALLOWED.has(it.fn) || !UUID_RE.test(String(it.id)) || it.args?.p_client_uuid !== it.id) { res.skipped.push("عملية غير معروفة"); continue; }
+      const valid = it.fn === "save_customer"
+        ? UUID_RE.test(String(it.id)) && it.customer_id === it.id && it.args?.p?.new_id === it.id && !!String(it.args.p.name ?? "").trim()
+        : ALLOWED.has(it.fn) && UUID_RE.test(String(it.id)) && it.args?.p_client_uuid === it.id;
+      if (!valid) { res.skipped.push("عملية غير معروفة"); continue; }
       if (mine.has(it.id)) { res.same++; continue; }
+      if (it.fn === "save_customer") {
+        // موجود على هالجهاز (تزامن مع الخادم أو وصل من قبل)
+        if (store.customer(it.customer_id)) { res.same++; continue; }
+        fresh.add(it.customer_id);
+        res.add.push(it);
+        continue;
+      }
       const c = store.customer(it.customer_id);
-      if (!c) { res.skipped.push(`${it.label}: المشترك غير موجود على هذا الجهاز (يُرجى المزامنة عبر الإنترنت أولاً)`); continue; }
+      if (!c && !fresh.has(it.customer_id)) { res.skipped.push(`${it.label}: المشترك غير موجود على هذا الجهاز (يُرجى المزامنة عبر الإنترنت أولاً)`); continue; }
       if (it.fn === "submit_reading") {
         if (it.args.p_cycle !== store.state.cycle?.id) { res.skipped.push(`${it.label}: تابعة لدورة أخرى`); continue; }
         const dupe = outbox.items.find((o) => o.fn === "submit_reading" && o.customer_id === it.customer_id && o.args?.p_cycle === it.args.p_cycle);
-        if (dupe || c.read_this_cycle) {
+        if (dupe || c?.read_this_cycle) {
           const here = dupe ? Number(dupe.args.p_value) : Number(c.current_value);
           if (here !== Number(it.args.p_value)) {
-            res.warn.push(`${c.name}: سُجّلت قراءتان مختلفتان على الجهازين (هنا ${here}، وهناك ${it.args.p_value}). تُعتمد القراءة التي تصل إلى الخادم أولاً، وتُحال الأخرى إلى المدير لمراجعتها.`);
+            res.warn.push(`${c?.name ?? it.label}: سُجّلت قراءتان مختلفتان على الجهازين (هنا ${here}، وهناك ${it.args.p_value}). تُعتمد القراءة التي تصل إلى الخادم أولاً، وتُحال الأخرى إلى المدير لمراجعتها.`);
           }
         }
       }

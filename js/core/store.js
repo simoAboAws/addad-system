@@ -49,10 +49,14 @@ export class Store extends EventTarget {
     return !!cached?.profile;
   }
 
+  /** بيرجّع أثر العمليات المعلّقة على الجهاز بعد كل تحديث من السيرفر (main.js بيعطيه) */
+  afterRefresh = null;
+
   async refresh() {
     const patch = await this.#bootstrap() ?? await this.#refreshSlow();
     patch.lastSync = new Date().toISOString();
     this.#set(patch);
+    this.afterRefresh?.();
     await this.#save();
     return this.state;
   }
@@ -121,6 +125,12 @@ export class Store extends EventTarget {
     const i = list.findIndex((c) => c.id === row.id);
     if (i >= 0) list[i] = row; else list.push(row);
     this.#set({ customers: list });
+    this.#save();
+  }
+
+  /** شيل مشترك من القائمة المحلية (مشترك جديد رفضه السيرفر أو انحذفت عمليته) */
+  removeCustomer(id) {
+    this.#set({ customers: this.state.customers.filter((c) => c.id !== id) });
     this.#save();
   }
 

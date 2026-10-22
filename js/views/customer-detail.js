@@ -2,8 +2,10 @@
 import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge } from "../ui/components.js";
-import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders } from "./actions.js";
+import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
+import { Billing } from "../core/billing.js";
+import { isCreate } from "../core/effects.js";
 
 const KIND = {
   invoice: "فاتورة", payment: "دفعة", new_sub_fee: "رسوم اشتراك جديد", adjustment: "تسوية تعديل قراءة",
@@ -27,17 +29,50 @@ export class CustomerDetail {
     // بعد ما تتزامن عملية لهالزبون، نعيد تحميل الحركات
     this.#onSynced = (e) => { if (e.detail.item.customer_id === this.#id) setTimeout(() => this.#load(), 300); };
     app.outbox.addEventListener("synced", this.#onSynced);
+    // مشترك جديد لسا ما تزامن: حركاته من صندوق الصادر، فبتتحدّث مع كل عملية جديدة عليه
+    this.#onOutbox = () => { if (this.#c?._temp) { this.#data = this.#localData(); this.update(); } };
+    app.outbox.addEventListener("change", this.#onOutbox);
     this.update();
     this.#load();
   }
 
   #onSynced;
+  #onOutbox;
 
   get element() { return this.#el; }
   get #c() { return this.#app.store.customer(this.#id); }
 
+  /** حركات وقراءات مشترك جديد لسا ما تزامن، من العمليات المحفوظة على الجهاز (نفس شكل بيانات السيرفر) */
+  #localData() {
+    const { outbox, store } = this.#app;
+    const s = store.state.settings ?? {};
+    const c = this.#c;
+    const ledger = [], readings = [], payments = [];
+    for (const it of outbox.pendingFor(this.#id).sort((a, b) => a.seq - b.seq)) {
+      const a = it.args ?? {};
+      if (isCreate(it)) {
+        const p = a.p ?? {};
+        if (p.charge_fee !== false && Number(s.new_sub_fee) > 0) ledger.push({ id: `${it.id}:fee`, kind: "new_sub_fee", amount: Number(s.new_sub_fee), note: KIND.new_sub_fee, created_at: it.created_at });
+        if (Number(p.opening_balance)) ledger.push({ id: `${it.id}:open`, kind: "opening_balance", amount: Number(p.opening_balance), note: KIND.opening_balance, created_at: it.created_at });
+      } else if (it.fn === "submit_reading") {
+        const prev = Number(c?.initial_reading ?? 0);
+        const price = Billing.priceFor(c ?? {}, s);
+        const b = Billing.preview({ value: Number(a.p_value), previous: prev, meterChange: !!a.p_meter_change, price, ...Billing.minArgs(s) });
+        const n = store.state.cycle?.number;
+        readings.unshift({ id: it.id, value: a.p_value, previous_value: prev, consumption: b.consumption, price, final_amount: b.final,
+          min_applied: b.minApplied, meter_change: !!a.p_meter_change, created_at: it.created_at, cycles: { number: n }, _local: true });
+        ledger.push({ id: `${it.id}:inv`, kind: "invoice", amount: b.final, note: `فاتورة الدورة ${n}`, created_at: it.created_at });
+      } else if (it.fn === "record_payment") {
+        payments.unshift({ id: it.id, method: a.p_method, amount: Number(a.p_amount), reference: a.p_reference, reversed: false });
+        ledger.push({ id: `${it.id}:pay`, kind: "payment", amount: -Number(a.p_amount), ref_id: it.id, note: KIND.payment, created_at: it.created_at });
+      }
+    }
+    return { ledger, readings, edits: [], payments, disc: [], local: true };
+  }
+
   async #load() {
     const { api } = this.#app;
+    if (this.#c?._temp) { this.#data = this.#localData(); this.update(); return; }
     this.#loading = true;
     try {
       const [ledger, readings, edits, payments, disc] = await Promise.all([
@@ -67,7 +102,7 @@ export class CustomerDetail {
       h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
       h("div", { class: "detail__title" },
         h("h2", {}, c.name, c.is_special && starMark()),
-        h("p", { class: "muted" }, `رقم الحساب ${c.account_no}`, c.national_id ? ` · رقم الهوية ${c.national_id}` : "", c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
+        h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.national_id ? ` · رقم الهوية ${c.national_id}` : "", c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
       statusBadge(c));
 
     const balance = h("div", { class: "balance-card" },
@@ -75,18 +110,21 @@ export class CustomerDetail {
       h("div", { class: "balance-card__meta" },
         complianceMark(c.compliance),
         c.late_days > 0 && h("span", { class: "text-danger", text: `متأخر منذ ${c.late_days} يوم` }),
-        c._pending && h("span", { class: "text-warn", text: "توجد عمليات بانتظار المزامنة" })));
+        c._temp ? h("span", { class: "text-warn", text: "مشترك جديد بانتظار المزامنة: رقم الحساب مؤقت حتى يصل إلى الخادم" })
+          : c._pending && h("span", { class: "text-warn", text: "توجد عمليات بانتظار المزامنة" })));
 
     const actions = h("div", { class: "detail__actions" },
       canPay && h("button", { class: "btn btn--primary", on: { click: () => openPaymentModal(this.#app, c) } }, icon("wallet", 18), h("span", { text: "تسجيل دفعة" })),
       store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: c.read_this_cycle ? "عرض القراءة" : "إدخال قراءة" })),
       h("button", { class: "btn btn--ghost", on: { click: () => this.#statement() } }, icon("share", 18), h("span", { text: "كشف حساب PDF" })),
       c.phone && h("a", { class: "btn btn--ghost", href: `tel:${c.phone}` }, icon("phone", 18), h("span", { text: "اتصال" })),
-      store.isAdmin && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير بالسداد" })),
+      store.isAdmin && !c._temp && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير بالسداد" })),
       store.can("customers") && store.writable && h("button", { class: "btn btn--ghost", on: { click: () => openCustomerForm(this.#app, c) } }, icon("edit", 18), h("span", { text: "تعديل" })),
-      store.isAdmin && store.writable && c.status !== "archived" && h("button", { class: `btn ${c.status === "disconnected" ? "btn--ok" : "btn--danger-ghost"}`, on: { click: () => toggleConnection(this.#app, c).then(() => this.#load()) } },
+      store.isAdmin && store.writable && !c._temp && c.status !== "archived" && h("button", { class: `btn ${c.status === "disconnected" ? "btn--ok" : "btn--danger-ghost"}`, on: { click: () => toggleConnection(this.#app, c).then(() => this.#load()) } },
         icon("power", 18), h("span", { text: c.status === "disconnected" ? "إعادة توصيل" : "فصل" })),
-      store.isAdmin && store.writable && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })));
+      store.isAdmin && store.writable && !c._temp && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })),
+      c._temp && store.can("customers") && h("button", { class: "btn btn--danger-ghost btn--sm", on: { click: async () => { if (await discardTempCustomer(this.#app, c.id)) this.#onBack(); } } },
+        icon("trash", 16), h("span", { text: "حذف المشترك الجديد" })));
 
     const tabs = h("div", { class: "tabs", attrs: { role: "tablist" } },
       [["ledger", "الحركات"], ["readings", "القراءات"], ["info", "البيانات"]].map(([id, label]) =>
@@ -99,7 +137,8 @@ export class CustomerDetail {
     if (this.#tab === "info") return this.#info(c);
     if (!this.#data) return h("div", { class: "center-pad" }, spinner());
     if (this.#data.error) return h("p", { class: "muted center-pad", text: this.#data.error });
-    const note = this.#data.offline && h("p", { class: "offline-note", text: "غير متصل: البيانات من آخر مزامنة على هذا الجهاز" });
+    const note = this.#data.local ? h("p", { class: "offline-note", text: "مشترك جديد بانتظار المزامنة: الحركات المعروضة مسجّلة على هذا الجهاز" })
+      : this.#data.offline && h("p", { class: "offline-note", text: "غير متصل: البيانات من آخر مزامنة على هذا الجهاز" });
     return [note, this.#tab === "ledger" ? this.#ledger() : this.#readings(c)];
   }
 
@@ -117,7 +156,7 @@ export class CustomerDetail {
           h("span", { class: "muted", text: [Fmt.dateTime(r.created_at), p && METHODS[p.method], p?.reference, p?.reversed && "ملغاة", r.kind !== "invoice" && r.kind !== "adjustment" && r.note !== KIND[r.kind] ? r.note : null].filter(Boolean).join(" · ") })),
         h("span", { class: `ledger__amt ${r.amount < 0 ? "amount--credit" : "amount--debt"}`, text: Fmt.money(r.amount, true) }),
         h("span", { class: "ledger__bal muted", text: Fmt.money(r.run) }),
-        p && !p.reversed && this.#app.store.isAdmin && this.#app.store.writable && h("button", {
+        p && !p.reversed && !this.#data.local && this.#app.store.isAdmin && this.#app.store.writable && h("button", {
           class: "icon-btn icon-btn--sm", attrs: { title: "إلغاء الدفعة", "aria-label": "إلغاء الدفعة" },
           on: { click: () => this.#reversePayment(p) },
         }, icon("x", 16)));
@@ -131,7 +170,7 @@ export class CustomerDetail {
     const latestId = readings[0]?.id;
     return h("ul", { class: "readings" }, readings.map((r) => {
       const rEdits = edits.filter((e) => e.reading_id === r.id);
-      const canEdit = r.id === latestId && store.can("readings") && store.writable && (store.isAdmin || !c.current_locked || r.cycle_id !== c.current_cycle_id);
+      const canEdit = !r._local && r.id === latestId && store.can("readings") && store.writable && (store.isAdmin || !c.current_locked || r.cycle_id !== c.current_cycle_id);
       return h("li", { class: "readings__row" },
         h("div", { class: "readings__main" },
           h("strong", { text: `الدورة ${r.cycles?.number ?? "?"}` }),
@@ -197,5 +236,6 @@ export class CustomerDetail {
 
   destroy() {
     this.#app.outbox.removeEventListener("synced", this.#onSynced);
+    this.#app.outbox.removeEventListener("change", this.#onOutbox);
   }
 }

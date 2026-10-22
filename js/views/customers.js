@@ -21,15 +21,17 @@ const FILTERS = [
 
 // الأبجدية العربية الصحيحة (أ وإ وآ مع ا)، والأرقام داخل الأسماء بترتيبها الطبيعي
 const COLLATOR = new Intl.Collator("ar", { sensitivity: "base", numeric: true });
-const byName = (a, b) => COLLATOR.compare(a.name.trim(), b.name.trim()) || a.account_no - b.account_no;
+// المشترك الجديد اللي لسا ما تزامن (رقم حسابه مؤقت) بآخر الترتيب حسب الرقم
+const acc = (c) => c.account_no ?? Infinity;
+const byName = (a, b) => COLLATOR.compare(a.name.trim(), b.name.trim()) || acc(a) - acc(b);
 
 const SORTS = [
   ["name", "ترتيب أبجدي", byName],
-  ["account", "حسب رقم الحساب", (a, b) => a.account_no - b.account_no],
+  ["account", "حسب رقم الحساب", (a, b) => acc(a) - acc(b)],
   ["debt", "الأعلى مستحقات", (a, b) => b.balance - a.balance || byName(a, b)],
   ["late", "الأطول تأخيراً", (a, b) => (b.late_days ?? -1) - (a.late_days ?? -1) || b.balance - a.balance],
   ["consumption", "الأعلى استهلاكاً", (a, b) => (b.avg_consumption ?? 0) - (a.avg_consumption ?? 0)],
-  ["route", "ترتيب الجولة", (a, b) => a.route_order - b.route_order || a.account_no - b.account_no],
+  ["route", "ترتيب الجولة", (a, b) => a.route_order - b.route_order || acc(a) - acc(b)],
 ];
 
 /** حرف المجموعة: همزات الألف تحت «أ»، والأسماء اللي مش عربية تحت حرفها الإنجليزي، والأرقام تحت «#» */
@@ -67,7 +69,7 @@ export function smartFilter(customers, rawQuery) {
   }
   const text = words.join(" ");
   return customers.filter((c) => tests.every((t) => t(c)) && (!text || (
-    c.name.toLowerCase().includes(text) || String(c.account_no) === text || String(c.account_no).startsWith(text) ||
+    c.name.toLowerCase().includes(text) || (c.account_no != null && String(c.account_no).startsWith(text)) ||
     (c.national_id && c.national_id.includes(text)) ||
     (c.phone && c.phone.includes(text)) || (c.meter_no && c.meter_no.toLowerCase().includes(text)))));
 }
@@ -206,7 +208,7 @@ export class CustomersView {
           h("strong", { class: "ccard__name", text: c.name }), c.is_special && starMark(),
           complianceMark(c.compliance, { withLabel: false })),
         h("span", { class: "ccard__meta" },
-          h("span", { text: `رقم الحساب ${c.account_no}` }),
+          h("span", { text: `رقم الحساب ${Fmt.account(c)}` }),
           c.phone && h("span", { class: "ccard__sep", attrs: { "aria-hidden": "true" }, text: "·" }),
           c.phone && h("span", { class: "ccard__phone", attrs: { dir: "ltr" }, text: c.phone })),
         h("span", { class: `ccard__reading ${read ? "is-read" : ""}` }, icon(read ? "checkCircle" : "clock", 14),
@@ -216,7 +218,7 @@ export class CustomersView {
 
   #row(c) {
     return h("a", { class: `ctable__row ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
-      h("span", { class: "muted", text: String(c.account_no) }),
+      h("span", { class: "muted", text: String(Fmt.account(c)) }),
       h("span", { class: "ctable__name" }, h("strong", { text: c.name }), c.is_special && starMark()),
       h("span", { class: "ltr", text: c.phone || "—" }),
       h("span", { class: c.read_this_cycle ? "" : "muted", text: c.read_this_cycle ? Fmt.num(c.current_value) : "لم تتم القراءة" }),

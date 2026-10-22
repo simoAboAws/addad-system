@@ -189,7 +189,7 @@ export class StatementPdf {
     const bal = ledger.reduce((a, r) => a + Number(r.amount), 0);
     const t = new PdfTable({
       company: this.#company?.name, title: "كشف حساب", logoImg: await PdfTable.logo(this.#company),
-      info: [["الاسم", customer.name], ["رقم الحساب", `${customer.account_no}`], ["رقم الهوية", customer.national_id || "—"], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
+      info: [["الاسم", customer.name], ["رقم الحساب", `${Fmt.account(customer)}`], ["رقم الهوية", customer.national_id || "—"], ["الجوال", customer.phone || "—"], ["رقم العداد", customer.meter_no || "—"],
         ["الرصيد الحالي", bal > 0 ? `${Fmt.money(bal)} مستحق` : bal < 0 ? `${Fmt.money(-bal)} رصيد دائن` : "0 ₪"], ["آخر قراءة", Fmt.num(customer.last_value)]],
       columns: [{ label: "التاريخ", width: 2 }, { label: "البيان", width: 4.4 }, { label: "مدين", width: 1.6, align: "left" }, { label: "دائن", width: 1.6, align: "left" }, { label: "الرصيد", width: 1.8, align: "left" }],
     });
@@ -205,7 +205,7 @@ export class StatementPdf {
     }
     t.row(["", "الرصيد النهائي", "", "", { text: Fmt.money(run), weight: 700 }], { bold: true, fill: "#FFF4DC" });
     if (this.#settings?.transfer_number) t.note(`للدفع بالتحويل: ${this.#settings.transfer_number} ${this.#settings.transfer_label ?? ""}`);
-    return t.toFile(`كشف-${customer.account_no}-${Fmt.isoDate()}.pdf`);
+    return t.toFile(`كشف-${Fmt.account(customer)}-${Fmt.isoDate()}.pdf`);
   }
 
   /** مشاركة (واتساب عبر قائمة المشاركة) أو تنزيل */
