@@ -149,7 +149,7 @@ pre { font-family: var(--font); }
 .input--ltr { direction: ltr; text-align: left; }
 .input--mono { font-size: 16px; line-height: 1.7; }
 textarea.input { resize: vertical; }
-select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: 18px 50%, 13px 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-left: 32px; }
+select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-position: left 12px center; background-size: 16px 16px; background-repeat: no-repeat; padding-left: 36px; text-overflow: ellipsis; }
 .input-wrap { position: relative; }
 .input-wrap .input { padding-left: 46px; }
 .input-addon { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; }
@@ -187,13 +187,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .chip.is-active { background: var(--navy); border-color: var(--navy); color: #fff; }
 .chip__count { min-width: 22px; padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--text-2); font-size: 12px; text-align: center; }
 .chip.is-active .chip__count { background: rgba(255, 255, 255, .18); color: #fff; }
-.chip--late.is-active { background: var(--red); border-color: var(--red); }
-.chip--paid.is-active { background: var(--green); border-color: var(--green); }
-.chip--partial.is-active, .chip--special.is-active { background: var(--amber); border-color: var(--amber); color: var(--navy); }
-.chip--partial.is-active .chip__count, .chip--special.is-active .chip__count { color: var(--navy); background: rgba(11, 31, 58, .12); }
 .chip--sm { min-height: 32px; font-size: 13px; }
-.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
 .chips-row, .var-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- بطاقات ---------- */
@@ -483,6 +477,19 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .toolbar__row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .toolbar__actions { display: flex; gap: 6px; margin-inline-start: auto; flex-wrap: wrap; }
 .results-count { font-size: 13px; }
+/* فلتر الحالة + الترتيب: قائمتين منسدلتين جنب بعض */
+.toolbar__selects { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
+.toolbar__select { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; font-weight: 600; }
+.toolbar__select.is-filtered { border-color: var(--teal); background-color: color-mix(in srgb, var(--teal) 8%, var(--surface)); }
+/* عناوين الأحرف بالترتيب الأبجدي */
+.letter-head { display: flex; align-items: baseline; gap: 10px; padding: 14px 4px 2px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+.letter-head:first-child { padding-top: 4px; }
+.letter-head__char { font-size: 20px; font-weight: 700; color: var(--navy-3); line-height: 1.2; min-width: 1.2em; }
+.letter-head__count { font-size: 12.5px; color: var(--muted); }
+.letter-head--table { background: var(--surface-2); padding: 8px 14px; margin: 0; }
+.letter-head--table .letter-head__char { font-size: 17px; }
+:root[data-theme="dark"] .letter-head__char { color: var(--amber); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .letter-head__char { color: var(--amber); } }
 .search { position: relative; }
 .search .icon { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .search__input { padding-right: 42px; }
@@ -497,6 +504,13 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .ccard__main .muted { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ccard__title { display: flex; align-items: center; gap: 6px; }
 .ccard__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ccard__name { font-size: 16px; font-weight: 600; }
+.ccard__meta { display: flex; gap: 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.ccard__phone { unicode-bidi: isolate; }
+.ccard__reading { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+.ccard__reading > span { overflow: hidden; text-overflow: ellipsis; }
+.ccard__reading.is-read { color: var(--text-2); }
+.ccard__reading.is-read .icon { color: var(--ok-fg); }
 .ccard__side { display: grid; justify-items: end; gap: 4px; }
 /* بدل الإيموجي: نجمة «استثنائي» ونقطة الالتزام */
 .star-mark { fill: var(--amber); stroke: var(--amber-2); stroke-width: 1.5; vertical-align: -2px; margin-inline-start: 4px; }
@@ -506,7 +520,7 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .compliance--medium .compliance__dot { background: var(--amber); }
 .compliance--bad .compliance__dot { background: var(--red); }
 .ctable { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.ctable__head, .ctable__row { display: grid; grid-template-columns: 44px minmax(110px, 2fr) minmax(100px, 1.2fr) 64px 76px minmax(84px, 1fr) 84px; gap: 10px; align-items: center; padding: 10px 14px; }
+.ctable__head, .ctable__row { display: grid; grid-template-columns: 44px minmax(110px, 2fr) minmax(100px, 1.2fr) 96px 104px minmax(96px, 1fr) 84px; gap: 10px; align-items: center; padding: 10px 14px; }
 .ctable__head { position: sticky; top: 0; background: var(--surface-2); font-size: 13px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); z-index: 1; }
 .ctable__row { border-bottom: 1px solid var(--border); font-size: 14.5px; }
 .ctable__row:hover { background: var(--surface-2); }
