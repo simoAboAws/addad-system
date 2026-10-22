@@ -7,6 +7,9 @@
 - `docs/NEXT_STEPS.md`: شو المطلوب هلأ وشو لسا ناقص.
 - `docs/PLAN.md`: المراحل الباقية ومين عليه كل شغلة.
 - `docs/PRICING.md`: الأسعار المتفق عليها مع العميل.
+- `docs/CHANGES_QUEUE.md`: **التعديلات المطلوبة بالمراحل (ابدأ منه).** ما في تنفيذ لحد ما المستخدم يقول «نفّذ».
+- `docs/HANDOFF.md`: ملخص آخر جلسة: وين وقفنا، وشو انعمل، ودروس تقنية مهمة.
+- `.claude/skills/`: مهارات التصميم (frontend-design، ux-copy، design-system، design-critique، accessibility-review). استخدمها بالتعديلات #1 و#2 و#6.
 
 ---
 
@@ -53,3 +56,6 @@
 - أندرويد ما بيسمح يتغيّر اسم التطبيق بعد التثبيت، فالاسم الصحيح لازم يكون بالـ manifest من البداية.
 - بيئة Claude ما بتوصل لـ supabase.co ولا tweetsms.ps، فالتجربة بنسخة مقلّدة، والمستخدم بيجرّب الحقيقي.
 - مستودع `4TDK_System` هو مشروع «نظام البصمة» القديم، ولا علاقة له بهالمشروع. لا تلمسه.
+- **Cloudflare بيحوّل `/index.html` لـ `/`**: الـ Service Worker لازم ما يحفظ ولا يعرض رد فيه تحويل (Safari بيرفضه: «Response served by service worker has redirections»). الصفحة بتنحفظ بمفتاح `./` بس. الـ mock بيقلّد التحويل، و`offline-e2e.mjs` بيفحصه.
+- Playwright: اختبار الإشعارات لازم Chromium الكامل (`channel: "chromium"`)، لأن الـ headless shell ما بيدعم الإشعارات.
+- GitHub Actions: الفحص على `ubuntu-24.04` (Playwright 1.56 ما بيدعم ubuntu-latest = 26.04).
