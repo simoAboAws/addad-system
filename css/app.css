@@ -61,7 +61,6 @@
 
   /* زجاج مضبب */
   --glass: color-mix(in srgb, var(--surface) 86%, transparent);
-  --glass-navy: color-mix(in srgb, var(--navy) 94%, transparent);
   --glass-blur: saturate(180%) blur(20px);
 
   --font: "Plex Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
@@ -87,7 +86,6 @@
     --info-bg: rgba(83, 138, 255, .16); --info-fg: #A4C2FF;
     --dark-bg: #000; --dark-fg: #F2F4F7; --amber-soft: rgba(255, 176, 32, .12);
     --glass: color-mix(in srgb, var(--surface) 84%, transparent);
-    --glass-navy: color-mix(in srgb, #050C18 90%, transparent);
     color-scheme: dark;
   }
 }
@@ -105,7 +103,6 @@
   --info-bg: rgba(83, 138, 255, .16); --info-fg: #A4C2FF;
   --dark-bg: #000; --dark-fg: #F2F4F7; --amber-soft: rgba(255, 176, 32, .12);
   --glass: color-mix(in srgb, var(--surface) 84%, transparent);
-  --glass-navy: color-mix(in srgb, #050C18 90%, transparent);
   color-scheme: dark;
 }
 
@@ -308,15 +305,17 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .shell { min-height: 100vh; }
 .shell__content { min-width: 0; }
 .sidebar { display: none; }
-/* زجاج مضبب: الرأس والشريط السفلي (مع بديل صلب للمتصفحات القديمة) */
+/* الرأس الكحلي على الجوال صافي (بيمتد لورا شريط الساعة على الآيفون، والزجاج فوق محتوى فاتح بيطلع رمادي باهت).
+   الزجاج المضبب بس للأشرطة الفاتحة: الشريط السفلي، ورأس الآيباد والكمبيوتر */
 .topbar {
   position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px;
   padding: calc(10px + var(--safe-t)) 16px 10px; background: var(--navy); color: #fff;
   border-bottom: 1px solid rgba(255, 255, 255, .06);
 }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar { background: var(--glass-navy); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+@media (max-width: 767px) {
+  :root[data-theme="dark"] .topbar { background: #050C18; }
 }
+@media (max-width: 767px) and (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .topbar { background: #050C18; } }
 .topbar__title { font-size: 18px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar__actions { display: flex; align-items: center; gap: 6px; }
 .topbar .icon-btn { color: #fff; }
