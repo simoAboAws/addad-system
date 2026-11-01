@@ -2,6 +2,7 @@
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { logoEditor } from "./settings.js";
+import { Exporter } from "../core/exporter.js";
 import { Modal, Toast, field, input, select, formData, busy, emptyState, spinner, badge, sectionTitle, errorState } from "../ui/components.js";
 
 const SUBS = [["trial", "تجربة"], ["monthly", "شهري"], ["yearly", "سنوي"], ["lifetime", "دائم"]];
@@ -107,7 +108,8 @@ export class PlatformView {
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح خدمة الرسائل" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#testSms(c) } }, icon("activity", 16), h("span", { text: "فحص الربط" })),
         h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#logo(c) } }, icon("star", 16), h("span", { text: "الشعار" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المديرون" }))));
+        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المديرون" })),
+        h("button", { class: "btn btn--sm btn--danger-ghost", on: { click: () => this.#purge(c) } }, icon("trash", 16), h("span", { text: "حذف الشركة نهائياً" }))));
   }
 
   #companyFields(c = {}) {
@@ -255,6 +257,54 @@ export class PlatformView {
       providerRow,
       hint && h("p", { class: "muted small", text: hint }),
       sendBox);
+  }
+
+  /** حذف شركة نهائياً: معاينة، نسخة احتياطية Excel (افتراضياً)، وتأكيد بكتابة اسم الشركة */
+  async #purge(c) {
+    const { api } = this.#app;
+    let preview = null;
+    try { preview = await api.rpc("company_purge_preview", { p_company: c.id }); } catch (e) { Toast.error(e.network ? "يتطلب الحذف اتصالاً بالإنترنت" : e.message); return; }
+    let m;
+    const nameIn = h("input", { class: "input", attrs: { type: "text", autocomplete: "off", "aria-label": "اسم الشركة للتأكيد" } });
+    const backup = h("input", { attrs: { type: "checkbox" }, name: "backup", checked: true });
+    const err = h("p", { class: "field__error" });
+    const go = h("button", { class: "btn btn--danger", type: "button", disabled: true }, icon("trash", 18), h("span", { text: "حذف الشركة نهائياً" }));
+    nameIn.addEventListener("input", () => { go.disabled = nameIn.value.trim() !== c.name.trim(); err.textContent = ""; });
+    go.addEventListener("click", () => busy(go, async () => {
+      try {
+        if (backup.checked) await this.#backup(c);
+        const r = await api.invoke("admin-users", { action: "delete_company", company_id: c.id, confirm_name: nameIn.value.trim() });
+        m.close(true);
+        Toast.ok(`تم حذف شركة «${r.name}» نهائياً، مع ${r.users_deleted} حساب دخول`);
+        this.#load();
+      } catch (e) { err.textContent = e.network ? "يتطلب الحذف اتصالاً بالإنترنت" : e.message; }
+    }));
+    const stat = (n, label) => h("div", { class: "msg-stat" }, h("strong", { text: String(n) }), h("span", { text: label }));
+    m = new Modal({
+      title: `حذف شركة «${c.name}» نهائياً`, size: "sm",
+      body: h("div", { class: "stack" },
+        h("div", { class: "alert alert--danger alert--icon" }, icon("alert", 18),
+          h("span", { text: "سيُحذف كل ما يخص الشركة: المشتركون والقراءات والدفعات والدفتر والرسائل والإعدادات ومفتاح الرسائل، وحسابات الدخول للمدير والموظفين. لا يمكن التراجع عن ذلك." })),
+        h("div", { class: "msg-stats" }, stat(preview.customers, "مشترك"), stat(preview.users, "حساب دخول"), stat(preview.readings, "قراءة"), stat(preview.payments, "دفعة")),
+        h("label", { class: "toggle" }, backup, h("span", { class: "toggle__track" }, h("span", { class: "toggle__thumb" })),
+          h("span", { class: "toggle__label", text: "تنزيل نسخة احتياطية Excel بكل بيانات الشركة قبل الحذف" })),
+        h("label", { class: "field" }, h("span", { class: "field__label" }, "للتأكيد، اكتب اسم الشركة: ", h("strong", { text: c.name })), nameIn),
+        err),
+      footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(false) } }), go],
+    });
+    m.open();
+  }
+
+  /** نسخة احتياطية Excel لكل جداول الشركة (القيم المركّبة بتنكتب JSON) */
+  async #backup(c) {
+    const data = await this.#app.api.rpc("company_export", { p_company: c.id });
+    const NAMES = { customers: "المشتركون", cycles: "الدورات", readings: "القراءات", reading_edits: "تعديلات القراءات", ledger: "الدفتر",
+      payments: "الدفعات", messages: "الرسائل", disconnections: "الفصل والتوصيل", price_history: "سجل الأسعار", price_tiers: "فئات الأسعار",
+      company_settings: "الإعدادات", expenses: "المصاريف", cash_closings: "مطابقة الصندوق", main_meter_readings: "العداد الرئيسي" };
+    const flat = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v !== null && typeof v === "object" ? JSON.stringify(v) : v]));
+    const sheets = {};
+    for (const [k, label] of Object.entries(NAMES)) sheets[label] = (data[k] ?? []).map(flat);
+    await Exporter.writeWorkbook(sheets, `نسخة-احتياطية-${c.name}-${Fmt.isoDate()}.xlsx`);
   }
 
   async #admins(c) {

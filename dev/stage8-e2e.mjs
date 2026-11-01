@@ -1,7 +1,10 @@
 // المرحلة 8: فئات الأسعار الاستثنائية، رقم الدورة الحالية، حذف المشترك نهائياً
+// المرحلة 9: حذف الشركة نهائياً من لوحة المطوّر (مع نسخة احتياطية)
 //   CHROMIUM=... node stage8-e2e.mjs   → صور بـ dev/out/stage8-*.png
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
+import { createRequire } from "node:module";
+const XLSX = createRequire(import.meta.url)("../vendor/xlsx.full.min.js");
 
 const SITE = process.env.SITE ?? "http://localhost:8080/";
 const API = process.env.API ?? "http://localhost:54321";
@@ -108,6 +111,32 @@ const left = (await call(`/rest/v1/customers?select=id&id=eq.${custId}`, bossTok
 const ledger = (await call(`/rest/v1/ledger?select=id&customer_id=eq.${custId}`, bossTok, null, "GET")).data ?? [];
 check(left.length === 0 && ledger.length === 0, "السيرفر: المشترك ودفتره انحذفوا");
 check(!(await p.textContent(".page")).includes("مسجد الحي"), "اختفى من القائمة");
+
+// ---------- المرحلة 9: حذف الشركة من لوحة المطوّر ----------
+const dctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "ar", serviceWorkers: "block", acceptDownloads: true });
+const d = await dctx.newPage();
+d.on("pageerror", (e) => errors.push(e.message));
+await d.goto(SITE);
+await d.fill('input[name="username"]', "admin");
+await d.fill('input[name="password"]', "devpass123");
+await d.click('button[type="submit"]');
+await d.waitForSelector(".company-card");
+const card = d.locator(".company-card", { hasText: "تجربة المرحلة 8" });
+await card.locator("text=حذف الشركة نهائياً").click();
+await d.waitForSelector(".modal.is-open .msg-stats");
+const purgeBtn = '.modal.is-open .modal__foot .btn--danger';
+check(await d.isDisabled(purgeBtn), "زر حذف الشركة معطّل قبل كتابة الاسم");
+await d.fill('.modal.is-open input[aria-label="اسم الشركة للتأكيد"]', "تجربة المرحلة 8");
+await d.screenshot({ path: `${OUT}stage9-1-delete-company.png` });
+const [dl] = await Promise.all([d.waitForEvent("download", { timeout: 20000 }).catch(() => null), d.click(purgeBtn)]);
+// (متصفح الفحص بيسمّي الملفات العربية «download»؛ المتصفحات الحقيقية بتحافظ على الاسم، فبنفحص المحتوى)
+let sheets = [];
+if (dl) { const fp = `${OUT}stage9-backup.xlsx`; await dl.saveAs(fp); sheets = XLSX.read(fs.readFileSync(fp), { type: "buffer" }).SheetNames; }
+check(sheets.includes("المشتركون") && sheets.includes("الدفتر") && sheets.includes("القراءات"), `نسخة احتياطية انتنزلت قبل الحذف وفيها كل الجداول (${sheets.length} ورقة)`);
+await d.waitForSelector(".modal", { state: "detached", timeout: 20000 });
+await d.waitForTimeout(800);
+check(!(await d.textContent(".company-list")).includes("تجربة المرحلة 8"), "الشركة اختفت من اللوحة");
+check(!(await token(boss, "boss12345")), "حساب مدير الشركة انحذف وما بيقدر يدخل");
 
 await browser.close();
 if (errors.length) { console.log("أخطاء:"); errors.forEach((e) => console.log("  " + e)); }

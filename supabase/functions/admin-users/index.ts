@@ -1,7 +1,7 @@
 // ============================================================
 //  Edge Function: admin-users
 //  إنشاء الشركات والحسابات بمفتاح service role (التسجيل العام مقفول).
-//  الإجراءات: create_company / create_user / reset_password / set_active
+//  الإجراءات: create_company / create_user / reset_password / set_active / delete_company
 // ============================================================
 import { createClient } from "npm:@supabase/supabase-js@2.79.0";
 
@@ -163,12 +163,28 @@ class AdminUsersService {
     return { status: "ok" };
   }
 
+  /** حذف شركة نهائياً (مطوّر المنصة): بيانات الشركة كلها عبر purge_company، وبعدها حسابات الدخول */
+  async deleteCompany(body: any) {
+    if (!this.#isPlatform) throw new HttpError(403, "هذه العملية متاحة لمطوّر المنصة فقط");
+    const companyId = String(body.company_id ?? "");
+    if (!companyId) throw new HttpError(400, "يُرجى تحديد الشركة");
+    const { data, error } = await this.#db.rpc("purge_company", { p_company: companyId, p_confirm_name: String(body.confirm_name ?? "") });
+    if (error) throw new HttpError(400, error.message);
+    let usersDeleted = 0;
+    for (const id of (data?.user_ids ?? []) as string[]) {
+      const { error: e } = await this.#db.auth.admin.deleteUser(id);
+      if (!e) usersDeleted++;
+    }
+    return { status: "ok", name: data?.name, customers: data?.customers ?? 0, users_deleted: usersDeleted };
+  }
+
   async handle(body: any) {
     switch (body?.action) {
       case "create_company": return await this.createCompany(body);
       case "create_user": return await this.createUser(body);
       case "reset_password": return await this.resetPassword(body);
       case "set_active": return await this.setActive(body);
+      case "delete_company": return await this.deleteCompany(body);
       default: throw new HttpError(400, "إجراء غير معروف");
     }
   }

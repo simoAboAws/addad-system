@@ -216,5 +216,34 @@ do $$ begin perform save_customer('{"name":"x"}'); raise exception 'expired not 
 exception when others then assert sqlerrm like '%انتهى اشتراك%', sqlerrm; end $$;
 select jsonb_pretty(dashboard_stats()) is not null as dash_ok;
 reset role;
+-- المرحلة 9: حذف شركة نهائياً (من service role بس)
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}',true);
+do $$ begin perform purge_company('10000000-0000-0000-0000-000000000002', 'شركة ثانية'); raise exception 'purge allowed for authenticated';
+exception when insufficient_privilege then null; end $$;
+do $$ begin perform company_purge_preview('10000000-0000-0000-0000-000000000002'); raise exception 'preview allowed for non-platform';
+exception when others then assert sqlerrm like '%لمطوّر المنصة%', sqlerrm; end $$;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}',true);
+do $$ declare pv jsonb; ex jsonb; begin
+  pv := company_purge_preview('10000000-0000-0000-0000-000000000002');
+  assert (pv ->> 'customers')::int > 0, pv::text;
+  ex := company_export('10000000-0000-0000-0000-000000000002');
+  assert jsonb_array_length(ex -> 'customers') = (pv ->> 'customers')::int and ex ? 'ledger', 'export';
+end $$;
+reset role;
+do $$ declare r jsonb; begin
+  begin perform purge_company('10000000-0000-0000-0000-000000000002', 'اسم غلط'); raise exception 'wrong name';
+  exception when others then assert sqlerrm like '%لا يطابق%', sqlerrm; end;
+  r := purge_company('10000000-0000-0000-0000-000000000002', 'شركة ثانية');
+  assert jsonb_array_length(r -> 'user_ids') = 1, r::text;
+  assert not exists (select 1 from companies where id = '10000000-0000-0000-0000-000000000002')
+     and not exists (select 1 from ledger where company_id = '10000000-0000-0000-0000-000000000002')
+     and not exists (select 1 from profiles where company_id = '10000000-0000-0000-0000-000000000002'), 'purged';
+  assert (select count(*) from audit_log where entity_id = '10000000-0000-0000-0000-000000000002' and action = 'purge') = 1, 'one audit row';
+  -- الشركة الثانية سليمة، والدفتر لسا محمي
+  assert exists (select 1 from ledger where company_id = '10000000-0000-0000-0000-000000000001'), 'other company intact';
+  begin delete from ledger where company_id = '10000000-0000-0000-0000-000000000001'; raise exception 'ledger deletable';
+  exception when others then assert sqlerrm like '%ثابتة%', sqlerrm; end;
+end $$;
 select 'ALL TESTS PASSED' as result;
 rollback;
