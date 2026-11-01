@@ -18,7 +18,15 @@ export class PdfTable {
    */
   constructor(opts) {
     this.#opts = opts;
+    // landscape: صفحة A4 بالعرض (للكشوف اللي فيها أعمدة كثيرة)
+    this.#W = opts.landscape ? PAGE_H : PAGE_W;
+    this.#H = opts.landscape ? PAGE_W : PAGE_H;
+    this.#fs = opts.fontSize ?? 20;
   }
+
+  #W;
+  #H;
+  #fs;
 
   static async ready() {
     await Promise.all([document.fonts.load(`400 24px ${FONT}`), document.fonts.load(`700 24px ${FONT}`)]).catch(() => {});
@@ -37,11 +45,11 @@ export class PdfTable {
 
   #newPage() {
     const canvas = document.createElement("canvas");
-    canvas.width = PAGE_W;
-    canvas.height = PAGE_H;
+    canvas.width = this.#W;
+    canvas.height = this.#H;
     const ctx = canvas.getContext("2d");
     ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    ctx.fillRect(0, 0, this.#W, this.#H);
     ctx.direction = "rtl";
     ctx.textBaseline = "middle";
     this.#pages.push(canvas);
@@ -64,13 +72,13 @@ export class PdfTable {
   #header() {
     const ctx = this.#ctx, o = this.#opts;
     ctx.fillStyle = C.navy;
-    ctx.fillRect(0, 0, PAGE_W, 170);
+    ctx.fillRect(0, 0, this.#W, 170);
     ctx.fillStyle = C.amber;
-    ctx.fillRect(0, 170, PAGE_W, 6);
+    ctx.fillRect(0, 170, this.#W, 6);
     // شعار الشركة باليمين (إذا موجود) وجنبه الاسم
-    let nameX = PAGE_W - M;
+    let nameX = this.#W - M;
     if (o.logoImg) {
-      const box = 120, x = PAGE_W - M - box, y = 25;
+      const box = 120, x = this.#W - M - box, y = 25;
       ctx.fillStyle = "#fff";
       ctx.beginPath();
       ctx.roundRect ? ctx.roundRect(x, y, box, box, 18) : ctx.rect(x, y, box, box);
@@ -85,11 +93,11 @@ export class PdfTable {
     this.#text(Fmt.dateTime(new Date()), M, 118, { size: 20, color: "#C9D4E5", align: "left" });
     if (!o.logoImg) this.#text("عدّاد", M, 62, { size: 26, weight: 700, color: "#fff", align: "left" });
     this.#y = 220;
-    if (o.subtitle) { this.#text(o.subtitle, PAGE_W - M, this.#y, { size: 24, weight: 600 }); this.#y += 44; }
+    if (o.subtitle) { this.#text(o.subtitle, this.#W - M, this.#y, { size: 24, weight: 600 }); this.#y += 44; }
     if (o.info?.length) {
-      const colW = (PAGE_W - 2 * M) / 2;
+      const colW = (this.#W - 2 * M) / 2;
       o.info.forEach(([k, v], i) => {
-        const x = PAGE_W - M - (i % 2) * colW;
+        const x = this.#W - M - (i % 2) * colW;
         const y = this.#y + Math.floor(i / 2) * 40;
         this.#text(k, x, y, { size: 20, color: C.muted });
         this.#text(v, x - 170, y, { size: 22, weight: 600, maxW: colW - 190 });
@@ -101,9 +109,9 @@ export class PdfTable {
   #colX() {
     const cols = this.#opts.columns;
     const total = cols.reduce((a, c) => a + c.width, 0);
-    let x = PAGE_W - M;
+    let x = this.#W - M;
     return cols.map((c) => {
-      const w = ((PAGE_W - 2 * M) * c.width) / total;
+      const w = ((this.#W - 2 * M) * c.width) / total;
       const r = { right: x, width: w };
       x -= w;
       return r;
@@ -113,33 +121,33 @@ export class PdfTable {
   #tableHead() {
     const ctx = this.#ctx;
     ctx.fillStyle = C.navy;
-    ctx.fillRect(M, this.#y, PAGE_W - 2 * M, 52);
+    ctx.fillRect(M, this.#y, this.#W - 2 * M, 52);
     this.#colX().forEach((p, i) => {
       const align = this.#opts.columns[i].align ?? "right";
       const x = align === "left" ? p.right - p.width + 12 : p.right - 12;
-      this.#text(this.#opts.columns[i].label, x, this.#y + 27, { size: 20, weight: 600, color: "#fff", align, maxW: p.width - 20 });
+      this.#text(this.#opts.columns[i].label, x, this.#y + 27, { size: this.#fs, weight: 600, color: "#fff", align, maxW: p.width - 16 });
     });
     this.#y += 52;
   }
 
   /** @param {Array<string|{text, color, weight}>} cells */
   row(cells, { bold = false, fill = null } = {}) {
-    if (!this.#ctx || this.#y + 46 > PAGE_H - M - 30) this.#newPage();
+    if (!this.#ctx || this.#y + 46 > this.#H - M - 30) this.#newPage();
     const ctx = this.#ctx;
     const idx = this.#rowIndex = (this.#rowIndex ?? 0) + 1;
-    if (fill || idx % 2 === 0) { ctx.fillStyle = fill ?? C.zebra; ctx.fillRect(M, this.#y, PAGE_W - 2 * M, 46); }
+    if (fill || idx % 2 === 0) { ctx.fillStyle = fill ?? C.zebra; ctx.fillRect(M, this.#y, this.#W - 2 * M, 46); }
     this.#colX().forEach((p, i) => {
       const cell = cells[i];
       const c = typeof cell === "object" && cell !== null ? cell : { text: cell };
       const align = this.#opts.columns[i].align ?? "right";
       const x = align === "left" ? p.right - p.width + 12 : p.right - 12;
-      this.#text(c.text ?? "", x, this.#y + 24, { size: 20, weight: bold || c.weight ? 700 : 400, color: c.color ?? C.text, align, maxW: p.width - 20 });
+      this.#text(c.text ?? "", x, this.#y + 24, { size: this.#fs, weight: bold || c.weight ? 700 : 400, color: c.color ?? C.text, align, maxW: p.width - 16 });
     });
     ctx.strokeStyle = C.line;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(M, this.#y + 46);
-    ctx.lineTo(PAGE_W - M, this.#y + 46);
+    ctx.lineTo(this.#W - M, this.#y + 46);
     ctx.stroke();
     this.#y += 46;
   }
@@ -149,18 +157,18 @@ export class PdfTable {
   note(text) {
     if (!this.#ctx) this.#newPage();
     this.#y += 30;
-    this.#text(text, PAGE_W - M, this.#y, { size: 20, color: C.muted });
+    this.#text(text, this.#W - M, this.#y, { size: 20, color: C.muted });
   }
 
   async toFile(filename) {
     if (!this.#ctx) this.#newPage();
     const { jsPDF } = window.jspdf;
-    const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
+    const doc = new jsPDF({ unit: "pt", format: "a4", orientation: this.#opts.landscape ? "landscape" : "portrait", compress: true });
     const w = doc.internal.pageSize.getWidth(), hh = doc.internal.pageSize.getHeight();
     this.#pages.forEach((cv, i) => {
       const ctx = cv.getContext("2d");
       this.#ctx = ctx;
-      this.#text(`${i + 1} / ${this.#pages.length}`, PAGE_W / 2, PAGE_H - 40, { size: 18, color: C.muted, align: "center" });
+      this.#text(`${i + 1} / ${this.#pages.length}`, this.#W / 2, this.#H - 40, { size: 18, color: C.muted, align: "center" });
       if (i > 0) doc.addPage();
       doc.addImage(cv.toDataURL("image/jpeg", 0.9), "JPEG", 0, 0, w, hh);
     });

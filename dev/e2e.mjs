@@ -2,6 +2,8 @@
 // node e2e.mjs  → صور بـ dev/out/
 import { chromium, devices } from "playwright";
 import fs from "node:fs";
+import { createRequire } from "node:module";
+const XLSX = createRequire(import.meta.url)("../vendor/xlsx.full.min.js");
 
 const SITE = process.env.SITE ?? "http://localhost:8080/";
 const OUT = new URL("./out/", import.meta.url).pathname;
@@ -228,6 +230,26 @@ for (const [dev, label] of [[devices["iPad (gen 7)"], "ipad"], [{ viewport: { wi
   await q.waitForTimeout(800);
   await shot(q, `${label}-round`);
 }
+
+// ================= كشف الدورة (Excel): كل المشتركين بسطر، والمعادلة متطابقة =================
+await p.goto(SITE + "#/reports");
+await p.waitForSelector('select[aria-label="الدورة"] option[value]', { state: "attached" });
+const cyOpts = await p.$$eval('select[aria-label="الدورة"] option', (os) => os.map((o) => o.textContent));
+const [cyDl] = await Promise.all([p.waitForEvent("download", { timeout: 20000 }), p.click(".card:has-text('كشف الدورة') >> text=Excel")]);
+const cyFile = `${OUT}cycle-statement.xlsx`;
+await cyDl.saveAs(cyFile);
+const cwb = XLSX.read(fs.readFileSync(cyFile), { type: "buffer" });
+const crow = XLSX.utils.sheet_to_json(cwb.Sheets[cwb.SheetNames[0]]);
+const ctot = crow[crow.length - 1];
+const cdata = crow.slice(0, -1);
+const near = (a, b) => Math.abs(a - b) < 0.01;
+if (cyOpts.length !== 2 || !cwb.SheetNames.includes("الملخص")) throw new Error(`كشف الدورة: ${cyOpts.join("|")} / ${cwb.SheetNames.join("|")}`);
+if (cdata.length !== 5 || ctot["اسم المشترك"] !== "المجموع") throw new Error(`كشف الدورة: عدد الصفوف ${cdata.length}`);
+for (const r of cdata) if (!near(r["متبقي سابق"] + r["فاتورة الدورة"] - r["المدفوع خلال الدورة"], r["إجمالي المستحق"])) throw new Error(`كشف الدورة: المعادلة غلط عند ${r["اسم المشترك"]}`);
+if (!near(cdata.reduce((a, r) => a + r["إجمالي المستحق"], 0), ctot["إجمالي المستحق"])) throw new Error("كشف الدورة: المجموع غلط");
+const [pdfDl] = await Promise.all([p.waitForEvent("download", { timeout: 30000 }), p.click(".card:has-text('كشف الدورة') >> text=PDF للطباعة")]);
+await pdfDl.saveAs(`${OUT}cycle-statement.pdf`);
+if (fs.statSync(`${OUT}cycle-statement.pdf`).size < 20000) throw new Error("كشف الدورة PDF فاضي");
 
 // ================= مطوّر المنصة =================
 const { p: d } = await newPage({ viewport: { width: 1440, height: 900 } }, "platform");

@@ -128,4 +128,107 @@ export class Exporter {
     }
     await Exporter.writeWorkbook(sheets, `نسخة-احتياطية-${Fmt.isoDate()}.xlsx`);
   }
+
+  // ---------- كشف الدورة (نفس شكل كشف الشركة: كل مشترك بسطر) ----------
+  /**
+   * بيانات كشف دورة: لكل مشترك قراءته وفاتورته، والمدفوع خلال الدورة، والمتبقي السابق، والإجمالي المستحق آخر الدورة.
+   * الفترة: من فتح الدورة لحد فتح اللي بعدها (أو هلأ). «متبقي سابق» = الإجمالي − الفاتورة + المدفوع
+   * (بيشمل الدين القديم والرسوم والتسويات، فالمعادلة دايماً بتطلع صح).
+   */
+  static async cycleData(app, cycle, next) {
+    const { api, store } = app;
+    const cid = store.profile.company_id;
+    const from = new Date(cycle.opened_at), to = next ? new Date(next.opened_at) : new Date(Date.now() + 60000);
+    const [readings, payments, ledger] = await Promise.all([
+      api.selectAll("readings", (q) => q.eq("company_id", cid).eq("cycle_id", cycle.id).order("id"), "customer_id, value, previous_value, consumption, price, actual_amount, final_amount, min_applied, meter_change, abnormal, edited"),
+      api.selectAll("payments", (q) => q.eq("company_id", cid).eq("reversed", false).gte("created_at", from.toISOString()).lt("created_at", to.toISOString()).order("id"), "customer_id, amount"),
+      api.selectAll("ledger", (q) => q.eq("company_id", cid).lt("created_at", to.toISOString()).order("id"), "customer_id, amount"),
+    ]);
+    const rd = Object.fromEntries(readings.map((r) => [r.customer_id, r]));
+    const sumBy = (rows) => rows.reduce((m, r) => (m[r.customer_id] = (m[r.customer_id] ?? 0) + Number(r.amount), m), {});
+    const paid = sumBy(payments), total = sumBy(ledger);
+    const r2 = (x) => Math.round(x * 100) / 100;
+    const list = store.state.customers.filter((c) => !c._temp && (c.status !== "archived" || rd[c.id]))
+      .sort((a, b) => (a.account_no ?? 1e9) - (b.account_no ?? 1e9));
+    const rows = list.map((c) => {
+      const r = rd[c.id];
+      const invoice = r ? Number(r.final_amount) : 0;
+      const pay = paid[c.id] ?? 0;
+      const due = r2(total[c.id] ?? 0);
+      const notes = [!r && "لم تتم القراءة", r?.meter_change && "استبدال عداد", r?.edited && "قراءة معدّلة", r?.abnormal && "استهلاك غير معتاد",
+        c.status === "disconnected" && "مفصول", c.status === "archived" && "مؤرشف"].filter(Boolean).join("، ");
+      return {
+        "الرقم": c.account_no ?? "", "اسم المشترك": c.name, "رقم الجوال": c.phone || "",
+        "القراءة السابقة": r ? Number(r.previous_value) : c.last_value ?? c.prev_value ?? "",
+        "القراءة الحالية": r ? Number(r.value) : "",
+        "الكيلوات المستهلكة": r ? Number(r.consumption) : "",
+        "سعر الكيلو": r ? Number(r.price) : "",
+        "المبلغ الفعلي": r ? r2(Number(r.actual_amount)) : "",
+        "فرق الحد الأدنى": r && r.min_applied ? r2(invoice - Number(r.actual_amount)) : r ? 0 : "",
+        "فاتورة الدورة": invoice,
+        "متبقي سابق": r2(due - invoice + pay),
+        "المدفوع خلال الدورة": r2(pay),
+        "إجمالي المستحق": due,
+        "ملاحظات": notes,
+      };
+    });
+    const sum = (k) => r2(rows.reduce((a, r) => a + (Number(r[k]) || 0), 0));
+    const totals = {
+      "الرقم": "", "اسم المشترك": "المجموع", "رقم الجوال": "", "القراءة السابقة": "", "القراءة الحالية": "",
+      "الكيلوات المستهلكة": Math.round(sum("الكيلوات المستهلكة") * 1000) / 1000, "سعر الكيلو": "", "المبلغ الفعلي": sum("المبلغ الفعلي"),
+      "فرق الحد الأدنى": sum("فرق الحد الأدنى"), "فاتورة الدورة": sum("فاتورة الدورة"), "متبقي سابق": sum("متبقي سابق"),
+      "المدفوع خلال الدورة": sum("المدفوع خلال الدورة"), "إجمالي المستحق": sum("إجمالي المستحق"), "ملاحظات": "",
+    };
+    const summary = [
+      ["الدورة", cycle.number], ["تاريخ القراءة", Fmt.date(cycle.scheduled_date)],
+      ["الفترة", `من ${Fmt.date(from)} إلى ${next ? Fmt.date(to) : "الآن"}`],
+      ["عدد المشتركين", rows.length], ["القراءات المسجّلة", readings.length],
+      ["الكيلوات المستهلكة", totals["الكيلوات المستهلكة"]], ["مجموع فواتير الدورة", totals["فاتورة الدورة"]],
+      ["منها فرق الحد الأدنى", totals["فرق الحد الأدنى"]], ["متبقي سابق", totals["متبقي سابق"]],
+      ["المحصّل خلال الدورة", totals["المدفوع خلال الدورة"]], ["إجمالي المستحق (المتبقي تحصيله)", totals["إجمالي المستحق"]],
+    ];
+    return { rows, totals, summary };
+  }
+
+  static async cycleExcel(app, cycle, next) {
+    const d = await Exporter.cycleData(app, cycle, next);
+    await Exporter.writeWorkbook({
+      [`كشف الدورة ${cycle.number}`]: [...d.rows, d.totals],
+      "الملخص": d.summary.map(([k, v]) => ({ "البند": k, "القيمة": v })),
+    }, `كشف-الدورة-${cycle.number}-${Fmt.isoDate()}.xlsx`);
+  }
+
+  static async cyclePdf(app, cycle, next) {
+    const d = await Exporter.cycleData(app, cycle, next);
+    await loadScript("vendor/jspdf.umd.min.js", () => window.jspdf);
+    await PdfTable.ready();
+    const company = app.store.state.company;
+    const n = (x) => (x === "" || x === null || x === undefined ? "" : Fmt.num(x));
+    const m = (x) => (x === "" || x === null || x === undefined ? "" : Fmt.money(x));
+    const t = new PdfTable({
+      landscape: true, fontSize: 16,
+      company: company?.name, title: `كشف الدورة ${cycle.number}`, logoImg: await PdfTable.logo(company),
+      subtitle: d.summary[2][1],
+      info: d.summary.filter(([k]) => ["عدد المشتركين", "القراءات المسجّلة", "مجموع فواتير الدورة", "المحصّل خلال الدورة", "متبقي سابق", "إجمالي المستحق (المتبقي تحصيله)"].includes(k))
+        .map(([k, v]) => [k.replace(" (المتبقي تحصيله)", ""), typeof v === "number" && !k.startsWith("عدد") && !k.startsWith("القراءات") ? Fmt.money(v) : String(v)]),
+      columns: [
+        { label: "الرقم", width: 0.8 }, { label: "اسم المشترك", width: 3 }, { label: "الجوال", width: 1.8, align: "left" },
+        { label: "السابقة", width: 1.4, align: "left" }, { label: "الحالية", width: 1.4, align: "left" }, { label: "الكيلوات", width: 1.1, align: "left" },
+        { label: "السعر", width: 0.9, align: "left" }, { label: "الفعلي", width: 1.1, align: "left" }, { label: "فرق الحد", width: 1, align: "left" },
+        { label: "الفاتورة", width: 1.1, align: "left" }, { label: "متبقي سابق", width: 1.3, align: "left" }, { label: "المدفوع", width: 1.1, align: "left" },
+        { label: "المستحق", width: 1.3, align: "left" }, { label: "ملاحظات", width: 2.2 },
+      ],
+    });
+    const C = PdfTable.colors;
+    for (const r of d.rows) {
+      t.row([String(r["الرقم"]), r["اسم المشترك"], r["رقم الجوال"], n(r["القراءة السابقة"]), n(r["القراءة الحالية"]), n(r["الكيلوات المستهلكة"]),
+        n(r["سعر الكيلو"]), m(r["المبلغ الفعلي"]), m(r["فرق الحد الأدنى"]), m(r["فاتورة الدورة"]), m(r["متبقي سابق"]),
+        r["المدفوع خلال الدورة"] ? { text: m(r["المدفوع خلال الدورة"]), color: C.green } : "",
+        { text: m(r["إجمالي المستحق"]), weight: 700, color: r["إجمالي المستحق"] > 0 ? C.red : C.text }, r["ملاحظات"]]);
+    }
+    const s = d.totals;
+    t.row(["", "المجموع", "", "", "", n(s["الكيلوات المستهلكة"]), "", m(s["المبلغ الفعلي"]), m(s["فرق الحد الأدنى"]), m(s["فاتورة الدورة"]),
+      m(s["متبقي سابق"]), m(s["المدفوع خلال الدورة"]), m(s["إجمالي المستحق"]), ""], { bold: true, fill: "#FFF4DC" });
+    downloadFile(await t.toFile(`كشف-الدورة-${cycle.number}-${Fmt.isoDate()}.pdf`));
+  }
 }

@@ -2,6 +2,7 @@
 import { h, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Toast, field, input, busy, sectionTitle } from "../ui/components.js";
+import { mount } from "../core/dom.js";
 import { Exporter } from "../core/exporter.js";
 
 export class ReportsView {
@@ -34,7 +35,35 @@ export class ReportsView {
       try { await fn(r); } catch (err) { Toast.error(err.network ? "تتطلب التقارير اتصالاً بالإنترنت" : err.message); }
     });
 
+    // كشف الدورة: كل المشتركين بسطر، بنفس شكل كشف الشركة (للطباعة بعد انتهاء الدورة)
+    const cycleSel = h("select", { class: "input", attrs: { "aria-label": "الدورة" } }, h("option", { text: "جارٍ تحميل الدورات…" }));
+    let cycles = [];
+    const cycleBox = h("div", { class: "stack" });
+    const pick = () => {
+      const i = cycles.findIndex((c) => c.id === cycleSel.value);
+      return i < 0 ? null : { cycle: cycles[i], next: i > 0 ? cycles[i - 1] : null };
+    };
+    const runCycle = (fn) => (e) => busy(e.currentTarget, async () => {
+      const s = pick();
+      if (!s) { Toast.error("لا توجد دورة لاختيارها"); return; }
+      try { await fn(app, s.cycle, s.next); } catch (err) { Toast.error(err.network ? "تتطلب التقارير اتصالاً بالإنترنت" : err.message); }
+    });
+    app.api.select("cycles", (q) => q.eq("company_id", app.store.profile.company_id).order("number", { ascending: false }).limit(60))
+      .then((rows) => {
+        cycles = rows;
+        mount(cycleSel, rows.length ? rows.map((c, i) => h("option", { value: c.id, text: `الدورة ${c.number} · ${Fmt.dayDate(c.scheduled_date)}${i === 0 ? " (الحالية)" : ""}`, selected: i === (rows.length > 1 ? 1 : 0) }))
+          : h("option", { text: "لا توجد دورات بعد" }));
+      })
+      .catch((e) => mount(cycleSel, h("option", { text: e.network ? "يتطلب اتصالاً بالإنترنت" : "تعذّر تحميل الدورات" })));
+    mount(cycleBox, field("الدورة", cycleSel, { hint: "افتراضياً: آخر دورة منتهية. يمكن اختيار الدورة الحالية أيضاً." }),
+      h("div", { class: "row-actions" },
+        h("button", { class: "btn btn--primary", on: { click: runCycle(Exporter.cycleExcel) } }, icon("download", 18), h("span", { text: "Excel" })),
+        h("button", { class: "btn btn--ghost", on: { click: runCycle(Exporter.cyclePdf) } }, icon("file", 18), h("span", { text: "PDF للطباعة" }))));
+
     this.#el = h("div", { class: "page" },
+      h("section", { class: "card" }, sectionTitle("كشف الدورة"),
+        h("p", { class: "muted small", text: "كشف كامل لكل المشتركين في دورة محددة، كل مشترك في سطر: القراءة السابقة والحالية، الكيلوات، سعر الكيلو، الفاتورة، المتبقي السابق، المدفوع، وإجمالي المستحق، مع المجاميع وملخص الدورة." }),
+        cycleBox),
       h("section", { class: "card" }, sectionTitle("تقرير الفواتير والدفعات والديون"),
         h("div", { class: "stack" }, presets, custom,
           h("div", { class: "row-actions" },
