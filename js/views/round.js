@@ -27,7 +27,7 @@ export class RoundView {
   constructor(app, params) {
     this.#app = app;
     this.#el = h("div", { class: "page round" });
-    this.#pad = new NumPad({ onChange: () => this.#update(), onEnter: () => this.#save(), maxDecimals: 2 });
+    this.#pad = new NumPad({ onChange: () => this.#update(), onEnter: () => this.#save(), maxDecimals: 3 });
     this.#buildOrder();
     if (params.id) {
       const i = this.#order.findIndex((c) => c.id === params.id);

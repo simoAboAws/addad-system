@@ -4,7 +4,8 @@ const DAYS = ["الأحد", "الإثنين", "الثلاثاء", "الأربع�
 const MONTHS = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"];
 
 export class Fmt {
-  static #num = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2, useGrouping: false });
+  // القراءات ممكن تكون 3 خانات بعد الفاصلة (287.803) وما بتتقرّب بالعرض
+  static #num = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3, useGrouping: false });
   static #money = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
   static DAYS = DAYS;

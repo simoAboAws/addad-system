@@ -4,6 +4,7 @@ import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
 import { Toast, field, input, toggle, select, formData, busy, sectionTitle } from "../ui/components.js";
 import { Logo } from "../core/logo.js";
+import { openImport } from "./importer.js";
 
 export class SettingsView {
   #app;
@@ -108,6 +109,10 @@ export class SettingsView {
 
     mount(this.#el,
       this.#logoCard(),
+      h("section", { class: "card" }, sectionTitle("استيراد المشتركين من Excel"),
+        h("p", { class: "muted small", text: "إضافة المشتركين دفعة واحدة من ملف Excel، مع معاينة كاملة قبل الحفظ. القراءة الحالية تصبح القراءة الأولى، والمبلغ المستحق يُسجَّل رصيداً افتتاحياً دون رسوم اشتراك." }),
+        h("div", { class: "row-actions", style: { marginTop: "12px" } },
+          h("button", { class: "btn btn--primary", type: "button", disabled: !this.#app.store.writable, on: { click: () => openImport(this.#app) } }, h("span", { text: "استيراد من ملف Excel" })))),
       h("section", { class: "card" }, sectionTitle("الأسعار"), prices, minLine,
         h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." })),
       h("section", { class: "card" }, sectionTitle("التحويل"), transfer),

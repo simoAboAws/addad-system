@@ -47,5 +47,7 @@ step "6) المتصفح: العمل بدون نت ومزامنة جهازين"
 (cd dev && node offline-e2e.mjs | tail -1)
 step "7) المتصفح: سجل أخطاء الأجهزة"
 (cd dev && node errors-e2e.mjs | tail -1)
+step "8) المتصفح: استيراد المشتركين من Excel"
+(cd dev && node import-e2e.mjs | tail -1)
 
 echo; echo "✅✅ كل الاختبارات نجحت"

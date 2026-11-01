@@ -139,6 +139,28 @@ do $$ declare r1 jsonb; r2 jsonb; nid uuid := 'c0000000-0000-0000-0000-000000000
   assert (select initial_reading from customers where id = nid) = 1415.5, 'reading kept as is';
   assert customer_balance(nid) = 55, 'fee 50 + opening 5';
 end $$;
+-- استيراد من Excel (المرحلة 7): كل صف لحاله، رقم الحساب الموجود بيتخطّى، مفصول، رصيد افتتاحي، بدون رسوم
+do $$ declare r jsonb; rows jsonb; begin
+  r := import_customers('[
+    {"account_no": 7, "name": "مستورد أول", "phone": "0593110189", "initial_reading": 287.803, "opening_balance": 25},
+    {"account_no": 9, "name": "مستورد مفصول", "status": "disconnected", "initial_reading": 10, "opening_balance": 0},
+    {"name": "مستورد بدون رقم", "national_id": "12345"},
+    {"name": "مستورد بدون رقم ثاني", "initial_reading": 18}
+  ]');
+  rows := r -> 'rows';
+  assert rows -> 0 ->> 'status' = 'ok' and rows -> 1 ->> 'status' = 'ok', rows::text;
+  assert rows -> 2 ->> 'status' = 'error' and rows -> 2 ->> 'error' like '%9 أرقام%', rows::text;
+  assert (rows -> 3 ->> 'account_no')::int = 10, 'next account after max';
+  assert (select initial_reading from customers where account_no = 7) = 287.803, '3 decimals kept';
+  assert customer_balance((select id from customers where account_no = 7)) = 25, 'opening, no fee';
+  assert (select status from customers where account_no = 9) = 'disconnected', 'disconnected';
+  assert (select count(*) from disconnections d join customers c on c.id = d.customer_id where c.account_no = 9) = 1, 'disc log';
+  -- نفس الملف مرة ثانية: ما في تكرار
+  r := import_customers('[{"account_no": 7, "name": "مستورد أول"}]');
+  assert r -> 'rows' -> 0 ->> 'status' = 'exists', r::text;
+  assert (select count(*) from customers where account_no = 7) = 1, 'no dup';
+  assert fmt_num(287.803) = '287.803', fmt_num(287.803);
+end $$;
 -- المفتاح ممنوع
 do $$ begin perform * from company_secrets; raise exception 'secret readable';
 exception when insufficient_privilege then null; end $$;
