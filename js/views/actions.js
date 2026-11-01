@@ -3,7 +3,7 @@ import { h, uuid } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Billing } from "../core/billing.js";
 import { applyEffect } from "../core/effects.js";
-import { Modal, Toast, field, input, toggle, formData, busy, METHODS, balanceText } from "../ui/components.js";
+import { Modal, Toast, field, input, toggle, select, formData, busy, METHODS, balanceText } from "../ui/components.js";
 
 // ---------- تسجيل دفعة ----------
 export async function openPaymentModal(app, customer) {
@@ -89,7 +89,11 @@ export async function openCustomerForm(app, customer = null) {
     field("ترتيب الجولة", input({ name: "route_order", value: c.route_order ?? "", inputmode: "numeric", dir: "ltr" }), { hint: "ترتيب المشترك في جولة القراءات" }),
     isNew && field("قراءة العداد الحالية", input({ name: "initial_reading", value: Fmt.plain(c.initial_reading ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "تُحتسب الفاتورة الأولى ابتداءً من هذه القراءة" }),
     isNew && field("مستحقات سابقة (₪)", input({ name: "opening_balance", value: Fmt.plain(c.opening_balance ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "في حال وجود مبلغ مستحق سابقاً" }),
-    store.isAdmin && h("div", { class: "field field--full" }, toggle("is_special", c.is_special, `مشترك استثنائي (سعر الكيلو ${Fmt.num(s.price_special)} ₪)`)),
+    store.isAdmin && field("فئة السعر", select("price_class", [
+      ["general", `السعر العام (${Fmt.num(s.price_general)} ₪ للكيلو)`],
+      ["special", `استثنائي (${Fmt.num(s.price_special)} ₪ للكيلو)`],
+      ...(s.price_tiers ?? []).map((t) => [t.id, `${t.name} (${Fmt.num(t.price)} ₪ للكيلو)`]),
+    ], c.price_tier_id && (s.price_tiers ?? []).some((t) => t.id === c.price_tier_id) ? c.price_tier_id : c.is_special ? "special" : "general"), { cls: "field--full", hint: "تُعدَّل الفئات وأسعارها من الإعدادات" }),
     isNew && h("div", { class: "field field--full" }, toggle("charge_fee", c.charge_fee ?? true, `إضافة رسوم اشتراك جديد (${Fmt.money(s.new_sub_fee)})`)),
     field("ملاحظات", h("textarea", { class: "input", name: "notes", value: c.notes ?? "", attrs: { rows: 2 } }), { cls: "field--full" }),
     op?.error && h("p", { class: "alert alert--danger field--full", text: `رفض الخادم إضافة المشترك: ${op.error}. يُرجى تصحيح البيانات ثم الحفظ لإعادة المحاولة.` }),
@@ -107,7 +111,10 @@ export async function openCustomerForm(app, customer = null) {
       name: d.name, national_id: nid, phone: Fmt.digits(d.phone).replace(/[^\d+]/g, ""), meter_no: d.meter_no, address: d.address, notes: d.notes,
       route_order: d.route_order ? Number(Fmt.digits(d.route_order)) : undefined,
     };
-    if (store.isAdmin) payload.is_special = d.is_special;
+    if (store.isAdmin) {
+      payload.is_special = d.price_class === "special";
+      payload.price_tier_id = d.price_class === "general" || d.price_class === "special" ? "" : d.price_class;
+    }
     if (isNew) {
       Object.assign(payload, {
         initial_reading: Number(Fmt.digits(d.initial_reading)) || 0,

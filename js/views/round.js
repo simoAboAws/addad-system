@@ -91,7 +91,7 @@ export class RoundView {
     const card = h("section", { class: "round__card" },
       h("div", { class: "round__who" },
         h("div", {},
-          h("h2", { class: "round__name" }, c.name, c.is_special && starMark()),
+          h("h2", { class: "round__name" }, c.name, Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
           h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
         h("div", { class: "round__badges" },
           c.status === "disconnected" && badge("مفصول", "dark"),

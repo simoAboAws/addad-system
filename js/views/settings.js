@@ -1,8 +1,8 @@
 // الإعدادات: الأسعار، الحد الأدنى، رسوم الاشتراك، أرقام التحويل، قوالب الرسائل، يوم القراءة، الميزات
-import { h, mount } from "../core/dom.js";
+import { h, mount, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
-import { Toast, field, input, toggle, select, formData, busy, sectionTitle } from "../ui/components.js";
+import { Toast, Modal, field, input, toggle, select, formData, busy, sectionTitle } from "../ui/components.js";
 import { Logo } from "../core/logo.js";
 import { openImport } from "./importer.js";
 
@@ -23,6 +23,98 @@ export class SettingsView {
     const c = store.state.company;
     return h("section", { class: "card" }, sectionTitle("شعار الشركة"),
       logoEditor(this.#app, c.id, c.logo, (logo) => store.setState({ company: { ...store.state.company, logo } })));
+  }
+
+  // ---------- فئات الأسعار الاستثنائية الإضافية ----------
+  #tiersCard() {
+    const box = h("section", { class: "card" });
+    const draw = () => {
+      const s = this.#app.store.state.settings ?? {};
+      const tiers = s.price_tiers ?? [];
+      const writable = this.#app.store.writable;
+      mount(box,
+        sectionTitle("فئات الأسعار الاستثنائية", writable && h("button", { class: "btn btn--primary btn--sm", type: "button", on: { click: () => this.#editTier(null, draw) } }, icon("plus", 16), h("span", { text: "إضافة فئة" }))),
+        h("p", { class: "muted small", text: `فئات إضافية بسعر كيلو خاص لكل منها، إلى جانب «استثنائي» (${Fmt.num(s.price_special)} ₪) والسعر العام (${Fmt.num(s.price_general)} ₪). تُحدَّد فئة كل مشترك من نافذة بياناته.` }),
+        !tiers.length ? h("p", { class: "muted center-pad", text: "لا توجد فئات إضافية بعد." }) :
+          h("ul", { class: "tier-list" }, tiers.map((t) => h("li", { class: "tier-row" },
+            h("div", { class: "tier-row__info" }, h("strong", { text: t.name }), h("span", { class: "muted small", text: `${t.customers ?? 0} مشترك` })),
+            h("strong", { class: "tier-row__price", text: `${Fmt.num(t.price)} ₪ للكيلو` }),
+            writable && h("div", { class: "row-actions" },
+              h("button", { class: "icon-btn icon-btn--sm", type: "button", attrs: { "aria-label": `تعديل ${t.name}`, title: "تعديل" }, on: { click: () => this.#editTier(t, draw) } }, icon("edit", 16)),
+              h("button", { class: "icon-btn icon-btn--sm", type: "button", attrs: { "aria-label": `حذف ${t.name}`, title: "حذف" }, on: { click: () => this.#deleteTier(t, draw) } }, icon("trash", 16)))))));
+    };
+    draw();
+    return box;
+  }
+
+  async #setTiers(list) {
+    const { store } = this.#app;
+    await store.setState({ settings: { ...store.state.settings, price_tiers: list } });
+  }
+
+  #editTier(t, redraw) {
+    const name = input({ name: "name", value: t?.name ?? "", placeholder: "مثال: مساجد" });
+    const price = input({ name: "price", value: t ? Fmt.plain(t.price) : "", inputmode: "decimal", dir: "ltr", placeholder: "0.8" });
+    const err = h("p", { class: "field__error" });
+    let m;
+    const save = h("button", { class: "btn btn--primary", type: "button", text: t ? "حفظ التعديل" : "إضافة الفئة" });
+    save.addEventListener("click", () => busy(save, async () => {
+      const pr = Number(Fmt.digits(price.value));
+      if (!name.value.trim()) { err.textContent = "اسم الفئة مطلوب"; return; }
+      if (price.value.trim() === "" || !Number.isFinite(pr) || pr < 0) { err.textContent = "يُرجى إدخال سعر كيلو صحيح"; return; }
+      try {
+        const r = await this.#app.api.rpc("save_price_tier", { p: { id: t?.id ?? null, name: name.value.trim(), price: pr } });
+        await this.#setTiers(r.price_tiers);
+        m.close(true);
+        redraw();
+        Toast.ok(t ? "تم حفظ الفئة. يسري السعر الجديد على القراءات الجديدة فقط." : "تمت إضافة الفئة");
+      } catch (e) { err.textContent = e.network ? "يتطلب الحفظ اتصالاً بالإنترنت" : e.message; }
+    }));
+    m = new Modal({ title: t ? `تعديل فئة «${t.name}»` : "فئة سعر جديدة", size: "sm",
+      body: h("div", { class: "stack" }, field("اسم الفئة", name), field("سعر الكيلو (₪)", price), err),
+      footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close() } }), save] });
+    m.open();
+  }
+
+  async #deleteTier(t, redraw) {
+    const n = t.customers ?? 0;
+    const ok = await Modal.confirm({ title: `حذف فئة «${t.name}»`, danger: true, confirmText: "حذف الفئة",
+      text: n ? `يوجد ${n} مشترك في هذه الفئة، وسيعودون إلى السعر العام في القراءات القادمة.` : "ستُحذف الفئة نهائياً." });
+    if (!ok) return;
+    try {
+      const r = await this.#app.api.rpc("delete_price_tier", { p_id: t.id });
+      await this.#setTiers(r.price_tiers);
+      if (n) await this.#app.store.refresh().catch(() => {});
+      redraw();
+      Toast.ok("تم حذف الفئة");
+    } catch (e) { Toast.error(e.network ? "يتطلب الحذف اتصالاً بالإنترنت" : e.message); }
+  }
+
+  // ---------- رقم الدورة الحالية ----------
+  #cycleNumber() {
+    const { store } = this.#app;
+    const cy = store.state.cycle;
+    const current = cy?.number ?? store.state.settings?.cycle_base ?? 0;
+    const val = input({ name: "cycle_number", value: String(current), inputmode: "numeric", dir: "ltr" });
+    const btn = h("button", { class: "btn btn--ghost", type: "button", disabled: !store.writable, text: "تحديث رقم الدورة" });
+    btn.addEventListener("click", () => busy(btn, async () => {
+      const n = Number(Fmt.digits(val.value));
+      if (!Number.isInteger(n) || n < 0) { Toast.error("يُرجى إدخال رقم دورة صحيح"); return; }
+      const ok = await Modal.confirm({ title: "تحديث رقم الدورة الحالية", confirmText: "تحديث",
+        text: cy ? `سيتغيّر رقم الدورة الحالية من ${cy.number} إلى ${n}، والدورة التالية ستكون ${n + 1}.` : `أول دورة تُبدأ في التطبيق ستحمل الرقم ${n + 1}.` });
+      if (!ok) return;
+      try {
+        await this.#app.api.rpc("set_cycle_number", { p_number: n });
+        await store.refresh();
+        Toast.ok(cy ? `أصبح رقم الدورة الحالية ${n}` : `ستبدأ الدورات من الرقم ${n + 1}`);
+        this.#render();
+      } catch (e) { Toast.error(e.network ? "يتطلب التحديث اتصالاً بالإنترنت" : e.message); }
+    }));
+    return h("div", { class: "cycle-number" },
+      field("رقم الدورة الحالية", val, { hint: cy
+        ? `الدورة الحالية رقم ${cy.number}. يجب أن يكون الرقم الجديد أكبر من أرقام الدورات السابقة.`
+        : "لا توجد دورات بعد. مثال: إذا كانت آخر دورة قبل التطبيق رقم 5، اكتب 5 لتبدأ أول دورة بالرقم 6." }),
+      h("div", { class: "row-actions" }, btn));
   }
 
   #render() {
@@ -100,7 +192,7 @@ export class SettingsView {
       try {
         const r = await this.#app.api.rpc("update_settings", { p: payload });
         const featuresChanged = JSON.stringify(r.settings.features) !== JSON.stringify(s.features);
-        await this.#app.store.setState({ settings: r.settings });
+        await this.#app.store.setState({ settings: { ...r.settings, price_tiers: this.#app.store.state.settings?.price_tiers ?? [] } });
         Toast.ok("تم حفظ الإعدادات. يسري تغيير الأسعار على القراءات الجديدة فقط.");
         // القائمة الجانبية بتتحدث لو تغيرت الميزات
         if (featuresChanged) this.#app.remountShell();
@@ -115,9 +207,10 @@ export class SettingsView {
           h("button", { class: "btn btn--primary", type: "button", disabled: !this.#app.store.writable, on: { click: () => openImport(this.#app) } }, h("span", { text: "استيراد من ملف Excel" })))),
       h("section", { class: "card" }, sectionTitle("الأسعار"), prices, minLine,
         h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." })),
+      this.#tiersCard(),
       h("section", { class: "card" }, sectionTitle("التحويل"), transfer),
       h("section", { class: "card" }, sectionTitle("الرسائل"), templates),
-      h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle),
+      h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle, this.#cycleNumber()),
       h("section", { class: "card" }, sectionTitle("ميزات إضافية"), features),
       h("div", { class: "sticky-save" }, save));
   }

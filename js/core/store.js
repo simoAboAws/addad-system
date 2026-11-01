@@ -92,7 +92,8 @@ export class Store extends EventTarget {
         this.#api.select("cycles", (q) => q.eq("company_id", cid).order("number", { ascending: false }).limit(1)),
         this.#api.selectAll("customer_overview", (q) => q.eq("company_id", cid).order("route_order").order("account_no")),
       ]);
-      Object.assign(patch, { company, settings, cycle: cycles[0] ?? null, customers });
+      const tiers = await this.#api.rpc("price_tiers_json", { p_company: cid }).catch(() => []);
+      Object.assign(patch, { company, settings: settings && { ...settings, price_tiers: tiers ?? [] }, cycle: cycles[0] ?? null, customers });
       if (profile.role === "company_admin") {
         const [sms, unread] = await Promise.all([
           this.#api.rpc("sms_status").catch(() => null),

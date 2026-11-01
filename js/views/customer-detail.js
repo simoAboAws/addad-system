@@ -1,7 +1,7 @@
 // تفاصيل الزبون: الرصيد، الالتزام، العمليات، الحركات (الدفتر)، القراءات وتعديلاتها
 import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge, errorState } from "../ui/components.js";
+import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge, errorState, busy } from "../ui/components.js";
 import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
 import { Billing } from "../core/billing.js";
@@ -101,7 +101,7 @@ export class CustomerDetail {
     const head = h("div", { class: "detail__head" },
       h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
       h("div", { class: "detail__title" },
-        h("h2", {}, c.name, c.is_special && starMark()),
+        h("h2", {}, c.name, Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
         h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.national_id ? ` · رقم الهوية ${c.national_id}` : "", c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
       statusBadge(c));
 
@@ -124,7 +124,9 @@ export class CustomerDetail {
         icon("power", 18), h("span", { text: c.status === "disconnected" ? "إعادة توصيل" : "فصل" })),
       store.isAdmin && store.writable && !c._temp && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })),
       c._temp && store.can("customers") && h("button", { class: "btn btn--danger-ghost btn--sm", on: { click: async () => { if (await discardTempCustomer(this.#app, c.id)) this.#onBack(); } } },
-        icon("trash", 16), h("span", { text: "حذف المشترك الجديد" })));
+        icon("trash", 16), h("span", { text: "حذف المشترك الجديد" })),
+      store.isAdmin && store.writable && !c._temp && h("button", { class: "btn btn--danger-ghost btn--sm", on: { click: () => this.#purge(c) } },
+        icon("trash", 16), h("span", { text: "حذف نهائي" })));
 
     const tabs = h("div", { class: "tabs", attrs: { role: "tablist" } },
       [["ledger", "الحركات"], ["readings", "القراءات"], ["info", "البيانات"]].map(([id, label]) =>
@@ -193,6 +195,7 @@ export class CustomerDetail {
     return h("div", { class: "stack" },
       row("رقم الهوية", c.national_id), row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
       row("ترتيب الجولة", c.route_order), row("القراءة الأولى", Fmt.num(c.initial_reading)),
+      row("فئة السعر", `${Billing.tierName(c, this.#app.store.state.settings) ?? "السعر العام"} (${Fmt.num(Billing.priceFor(c, this.#app.store.state.settings ?? {}))} ₪ للكيلو)`),
       row("متوسط الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
       row("تاريخ الإضافة", Fmt.date(c.created_at)), row("ملاحظات", c.notes),
       disc.length > 0 && h("div", {}, h("h4", { text: "سجل الفصل وإعادة التوصيل" }),
@@ -223,6 +226,40 @@ export class CustomerDetail {
       await this.#load();
       Toast.ok("تم إلغاء الدفعة بقيد عكسي");
     } catch (e) { Toast.error(e.message); }
+  }
+
+  /** حذف نهائي (المدير): تأكيد بكتابة اسم المشترك، وما في تراجع */
+  async #purge(c) {
+    const { api, store, outbox } = this.#app;
+    let m;
+    const nameIn = h("input", { class: "input", attrs: { type: "text", autocomplete: "off", "aria-label": "اسم المشترك للتأكيد" } });
+    const err = h("p", { class: "field__error" });
+    const go = h("button", { class: "btn btn--danger", type: "button", disabled: true }, icon("trash", 18), h("span", { text: "حذف نهائي" }));
+    nameIn.addEventListener("input", () => { go.disabled = nameIn.value.trim() !== c.name.trim(); err.textContent = ""; });
+    go.addEventListener("click", () => busy(go, async () => {
+      try {
+        const r = await api.rpc("delete_customer", { p_customer: c.id, p_confirm_name: nameIn.value.trim() });
+        for (const it of outbox.pendingFor(c.id)) await outbox.discard(it.id);
+        store.removeCustomer(c.id);
+        m.close(true);
+        Toast.ok(`تم حذف المشترك «${r.name}» نهائياً`);
+        this.#onBack();
+      } catch (e) {
+        err.textContent = e.network ? "يتطلب الحذف اتصالاً بالإنترنت" : e.message;
+      }
+    }));
+    m = new Modal({
+      title: "حذف المشترك نهائياً", size: "sm",
+      body: h("div", { class: "stack" },
+        h("div", { class: "alert alert--danger alert--icon" }, icon("alert", 18),
+          h("span", { text: `سيُحذف «${c.name}» (رقم الحساب ${Fmt.account(c)}) مع جميع قراءاته ودفعاته وحركاته ورسائله، ولا يمكن التراجع عن ذلك. يبقى سجل بالحذف في «سجل التدقيق».` })),
+        Number(c.balance) !== 0 && h("p", { class: "small", text: `الرصيد الحالي للمشترك: ${Fmt.money(c.balance)}` }),
+        h("p", { class: "muted small", text: "إذا كنت تريد إخفاء المشترك مع الاحتفاظ بسجله، استخدم «أرشفة» بدلاً من الحذف." }),
+        h("label", { class: "field" }, h("span", { class: "field__label" }, "للتأكيد، اكتب اسم المشترك: ", h("strong", { text: c.name })), nameIn),
+        err),
+      footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(false) } }), go],
+    });
+    m.open();
   }
 
   async #archive(c) {

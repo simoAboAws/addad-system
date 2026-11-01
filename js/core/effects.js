@@ -16,7 +16,7 @@ export function tempCustomerRow(store, p, createdAt = new Date().toISOString()) 
   const init = Number(p.initial_reading) || 0;
   return {
     id: p.new_id, company_id: store.profile?.company_id, account_no: null, name: p.name, national_id: p.national_id ?? "",
-    phone: p.phone ?? "", meter_no: p.meter_no ?? "", address: p.address ?? "", is_special: !!p.is_special, status: "active",
+    phone: p.phone ?? "", meter_no: p.meter_no ?? "", address: p.address ?? "", is_special: !!p.is_special, price_tier_id: p.price_tier_id || null, status: "active",
     route_order: p.route_order ?? LAST_ROUTE, initial_reading: init, notes: p.notes ?? "", created_at: createdAt,
     balance, last_value: null, current_cycle_id: store.state.cycle?.id ?? null, read_this_cycle: false, current_reading_id: null,
     current_value: null, current_invoice: null, prev_value: init, prev_read_at: null, current_locked: false, paid_since_invoice: 0,

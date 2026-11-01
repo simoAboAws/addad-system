@@ -101,6 +101,19 @@ create table if not exists public.customers (
   unique (company_id, account_no)
 );
 create index if not exists customers_company_idx on public.customers(company_id);
+
+-- فئات أسعار استثنائية إضافية (غير «استثنائي» الأساسي اللي سعره بالإعدادات): كل فئة اسم وسعر كيلو
+create table if not exists public.price_tiers (
+  id          uuid primary key default gen_random_uuid(),
+  company_id  uuid not null references public.companies(id) on delete cascade,
+  name        text not null,
+  price       numeric(10,3) not null check (price >= 0),
+  created_at  timestamptz not null default now()
+);
+create index if not exists price_tiers_company_idx on public.price_tiers(company_id);
+alter table public.customers add column if not exists price_tier_id uuid references public.price_tiers(id) on delete set null;
+-- رقم الدورة الأساسي (مثلاً 5 من كشف قديم): أول دورة بالتطبيق بتاخد الرقم + 1
+alter table public.company_settings add column if not exists cycle_base int not null default 0;
 -- رقم الهوية: ثابت وما بيتكرر داخل الشركة
 alter table public.customers add column if not exists national_id text not null default '';
 create unique index if not exists customers_national_id_uniq on public.customers(company_id, national_id) where national_id <> '';
@@ -489,6 +502,8 @@ end $$;
 create or replace function public.ledger_immutable() returns trigger
 language plpgsql as $$
 begin
+  -- الحذف النهائي للمشترك (delete_customer للمدير) بيمسح دفتره كمان
+  if tg_op = 'DELETE' and current_setting('addad.purge_customer', true) = old.customer_id::text then return old; end if;
   raise exception using message = 'قيود الدفتر ثابتة، ويتم التصحيح بقيد عكسي فقط', errcode = 'P0001', hint = 'ledger_immutable';
 end $$;
 drop trigger if exists trg_ledger_immutable on public.ledger;
@@ -691,7 +706,8 @@ begin
   cons := case when coalesce(p_meter_change, false) then p_value else p_value - prev end;
   select * into s from company_settings where company_id = cid;
   ph := price_at(cid, now());
-  pr := case when cust.is_special then ph.price_special else ph.price_general end;
+  pr := case when cust.price_tier_id is not null then coalesce((select t.price from price_tiers t where t.id = cust.price_tier_id), ph.price_general)
+             when cust.is_special then ph.price_special else ph.price_general end;
   select * into bill from calc_bill(cons, pr, ph.min_kwh, ph.min_amount);
 
   select avg(consumption) into avg_cons from (
@@ -877,10 +893,11 @@ begin
     if exists (select 1 from customers where company_id = cid and account_no = acc) then
       perform fail('رقم الحساب مستخدم لمشترك آخر', 'duplicate');
     end if;
-    insert into customers(id, company_id, account_no, name, national_id, phone, meter_no, address, is_special, route_order,
+    insert into customers(id, company_id, account_no, name, national_id, phone, meter_no, address, is_special, price_tier_id, route_order,
                           initial_reading, notes, created_by)
     values (coalesce(new_id, gen_random_uuid()), cid, acc, trim(p ->> 'name'), coalesce(trim(p ->> 'national_id'), ''), coalesce(trim(p ->> 'phone'), ''), coalesce(trim(p ->> 'meter_no'), ''),
             coalesce(trim(p ->> 'address'), ''), coalesce((p ->> 'is_special')::boolean, false),
+            (select t.id from price_tiers t where t.id = nullif(p ->> 'price_tier_id', '')::uuid and t.company_id = cid),
             coalesce((p ->> 'route_order')::int, acc), coalesce((p ->> 'initial_reading')::numeric, 0),
             coalesce(p ->> 'notes', ''), auth.uid())
     returning * into c;
@@ -900,6 +917,9 @@ begin
     if (p ->> 'is_special') is not null and (p ->> 'is_special')::boolean <> c.is_special and not is_company_admin(cid) then
       perform fail('تغيير تصنيف «استثنائي» متاح للمدير فقط', 'forbidden');
     end if;
+    if p ? 'price_tier_id' and nullif(p ->> 'price_tier_id', '')::uuid is distinct from c.price_tier_id and not is_company_admin(cid) then
+      perform fail('تغيير فئة السعر متاح للمدير فقط', 'forbidden');
+    end if;
     update customers set
       name = trim(p ->> 'name'),
       national_id = coalesce(trim(p ->> 'national_id'), national_id),
@@ -907,6 +927,9 @@ begin
       meter_no = coalesce(trim(p ->> 'meter_no'), meter_no),
       address = coalesce(trim(p ->> 'address'), address),
       is_special = coalesce((p ->> 'is_special')::boolean, is_special),
+      price_tier_id = case when p ? 'price_tier_id'
+                           then (select t.id from price_tiers t where t.id = nullif(p ->> 'price_tier_id', '')::uuid and t.company_id = cid)
+                           else price_tier_id end,
       route_order = coalesce((p ->> 'route_order')::int, route_order),
       notes = coalesce(p ->> 'notes', notes)
     where id = c.id returning * into c;
@@ -962,6 +985,88 @@ end $$;
 revoke execute on function public.import_customers(jsonb) from public, anon;
 grant execute on function public.import_customers(jsonb) to authenticated;
 
+-- فئات الأسعار الاستثنائية الإضافية (المدير): قائمة، إضافة/تعديل، حذف (مشتركيها بيرجعوا للسعر العام)
+create or replace function public.price_tiers_json(p_company uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name, 'price', t.price,
+           'customers', (select count(*) from customers c where c.price_tier_id = t.id)) order by t.created_at), '[]'::jsonb)
+  from price_tiers t where t.company_id = p_company and (is_member(p_company) or is_platform_admin());
+$$;
+
+create or replace function public.save_price_tier(p jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; nm text := trim(coalesce(p ->> 'name', '')); pr numeric := (p ->> 'price')::numeric;
+begin
+  cid := require_perm('admin');
+  if nm = '' then perform fail('اسم الفئة مطلوب', 'invalid'); end if;
+  if pr is null or pr < 0 then perform fail('سعر الكيلو غير صحيح', 'invalid'); end if;
+  if exists (select 1 from price_tiers where company_id = cid and lower(name) = lower(nm) and id is distinct from nullif(p ->> 'id', '')::uuid) then
+    perform fail('يوجد فئة بالاسم نفسه', 'duplicate');
+  end if;
+  if nullif(p ->> 'id', '') is null then
+    insert into price_tiers(company_id, name, price) values (cid, nm, pr);
+  else
+    update price_tiers set name = nm, price = pr where id = (p ->> 'id')::uuid and company_id = cid;
+    if not found then perform fail('الفئة غير موجودة', 'not_found'); end if;
+  end if;
+  return jsonb_build_object('status', 'ok', 'price_tiers', price_tiers_json(cid));
+end $$;
+
+create or replace function public.delete_price_tier(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid;
+begin
+  cid := require_perm('admin');
+  delete from price_tiers where id = p_id and company_id = cid;
+  return jsonb_build_object('status', 'ok', 'price_tiers', price_tiers_json(cid));
+end $$;
+
+-- رقم الدورة الحالية (المدير): إذا في دورة بيتغيّر رقمها (لازم أكبر من اللي قبلها)، وإلا بينحفظ أساس والدورة الجاية = الرقم + 1
+create or replace function public.set_cycle_number(p_number int) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; cy cycles; prev_max int;
+begin
+  cid := require_perm('admin');
+  if p_number is null or p_number < 0 or p_number > 100000 then perform fail('رقم الدورة غير صحيح', 'invalid'); end if;
+  select * into cy from cycles where company_id = cid order by number desc limit 1;
+  if cy.id is null then
+    update company_settings set cycle_base = p_number where company_id = cid;
+    return jsonb_build_object('status', 'ok', 'cycle', null, 'next', p_number + 1);
+  end if;
+  if p_number < 1 then perform fail('رقم الدورة غير صحيح', 'invalid'); end if;
+  select max(number) into prev_max from cycles where company_id = cid and id <> cy.id;
+  if p_number <= coalesce(prev_max, 0) then
+    perform fail(format('يجب أن يكون رقم الدورة أكبر من رقم الدورة السابقة (%s)', prev_max), 'invalid');
+  end if;
+  update cycles set number = p_number where id = cy.id returning * into cy;
+  return jsonb_build_object('status', 'ok', 'cycle', to_jsonb(cy), 'next', p_number + 1);
+end $$;
+
+-- حذف مشترك نهائياً (المدير): المشترك وكل قراءاته ودفعاته ودفتره ورسائله. التأكيد باسم المشترك نفسه.
+-- سجل التدقيق بيحتفظ ببياناته ورصيده وقت الحذف، ورقم الحساب بيرجع متاح.
+create or replace function public.delete_customer(p_customer uuid, p_confirm_name text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers; bal numeric;
+begin
+  cid := require_perm('admin');
+  select * into c from customers where id = p_customer and company_id = cid for update;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
+  if trim(coalesce(p_confirm_name, '')) <> trim(c.name) then perform fail('الاسم المكتوب لا يطابق اسم المشترك', 'invalid'); end if;
+  bal := customer_balance(c.id);
+  perform set_config('addad.purge_customer', c.id::text, true);
+  delete from customers where id = c.id;
+  perform set_config('addad.purge_customer', '', true);
+  -- الرصيد وقت الحذف بسجل التدقيق (الدفتر انحذف)
+  update audit_log set before = coalesce(before, '{}'::jsonb) || jsonb_build_object('balance', bal, 'deleted_permanently', true)
+  where company_id = cid and entity = 'customers' and entity_id = c.id::text and action = 'delete';
+  return jsonb_build_object('status', 'ok', 'name', c.name, 'account_no', c.account_no, 'balance', bal);
+end $$;
+
+revoke execute on function public.price_tiers_json(uuid), public.save_price_tier(jsonb), public.delete_price_tier(uuid),
+  public.set_cycle_number(int), public.delete_customer(uuid, text) from public, anon;
+grant execute on function public.price_tiers_json(uuid), public.save_price_tier(jsonb), public.delete_price_tier(uuid),
+  public.set_cycle_number(int), public.delete_customer(uuid, text) to authenticated;
+
 -- فصل / إعادة توصيل / أرشفة (المدير)
 create or replace function public.set_customer_status(p_customer uuid, p_action text, p_note text default '')
 returns jsonb
@@ -995,7 +1100,7 @@ begin
   cid := require_perm('admin');
   select * into s from company_settings where company_id = cid;
   d := coalesce(p_date, current_date + ((s.reading_weekday - extract(dow from current_date)::int + 7) % 7));
-  select coalesce(max(number), 0) + 1 into n from cycles where company_id = cid;
+  select greatest(coalesce(max(number), 0), s.cycle_base) + 1 into n from cycles where company_id = cid;
   update cycles set status = 'closed', closed_at = now() where company_id = cid and status <> 'closed';
   insert into cycles(company_id, number, scheduled_date, opened_by) values (cid, n, d, auth.uid()) returning * into cy;
   return jsonb_build_object('status', 'ok', 'cycle', to_jsonb(cy));
@@ -1294,6 +1399,7 @@ alter table public.reading_edits       enable row level security;
 alter table public.ledger              enable row level security;
 alter table public.payments            enable row level security;
 alter table public.messages            enable row level security;
+alter table public.price_tiers         enable row level security;
 alter table public.disconnections      enable row level security;
 alter table public.audit_log           enable row level security;
 alter table public.notifications       enable row level security;
@@ -1319,7 +1425,7 @@ create policy settings_select on public.company_settings for select to authentic
 do $$
 declare t text;
 begin
-  foreach t in array array['price_history','customers','cycles','readings','reading_edits','ledger','payments','disconnections'] loop
+  foreach t in array array['price_history','customers','cycles','readings','reading_edits','ledger','payments','disconnections','price_tiers'] loop
     execute format('drop policy if exists member_select on public.%I', t);
     execute format('create policy member_select on public.%I for select to authenticated using (is_member(company_id))', t);
   end loop;
@@ -1361,6 +1467,7 @@ revoke all on all tables in schema public from anon;
 revoke all on all functions in schema public from public, anon;
 
 grant select on public.cash_closings to authenticated;
+grant select on public.price_tiers to authenticated;
 grant select on public.companies, public.profiles, public.company_settings, public.price_history,
   public.customers, public.cycles, public.readings, public.reading_edits, public.ledger, public.payments,
   public.messages, public.disconnections, public.audit_log, public.notifications, public.customer_overview
@@ -1528,7 +1635,7 @@ begin
   if cid is not null then
     res := res || jsonb_build_object(
       'company', (select to_jsonb(c) from companies c where c.id = cid),
-      'settings', (select to_jsonb(s) from company_settings s where s.company_id = cid),
+      'settings', (select to_jsonb(s) || jsonb_build_object('price_tiers', price_tiers_json(cid)) from company_settings s where s.company_id = cid),
       'cycle', (select to_jsonb(y) from cycles y where y.company_id = cid order by y.number desc limit 1),
       'customers', coalesce((select jsonb_agg(to_jsonb(o) order by o.route_order, o.account_no)
                              from customer_overview o where o.company_id = cid), '[]'::jsonb));

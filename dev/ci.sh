@@ -49,5 +49,7 @@ step "7) المتصفح: سجل أخطاء الأجهزة"
 (cd dev && node errors-e2e.mjs | tail -1)
 step "8) المتصفح: استيراد المشتركين من Excel"
 (cd dev && node import-e2e.mjs | tail -1)
+step "9) المتصفح: فئات الأسعار ورقم الدورة والحذف النهائي"
+(cd dev && node stage8-e2e.mjs | tail -1)
 
 echo; echo "✅✅ كل الاختبارات نجحت"

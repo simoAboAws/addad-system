@@ -1,5 +1,6 @@
 // تصدير Excel (SheetJS) و PDF للتقارير والنسخ الاحتياطي
 import { Fmt } from "./format.js";
+import { Billing } from "./billing.js";
 import { loadScript, downloadFile, PdfTable } from "./pdf.js";
 import { Toast } from "../ui/components.js";
 
@@ -30,10 +31,10 @@ export class Exporter {
     downloadFile(new File([out], filename, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   }
 
-  static customerRow(c) {
+  static customerRow(c, settings) {
     return {
       "رقم الحساب": Fmt.account(c), "الاسم": c.name, "رقم الهوية": c.national_id ?? "", "الجوال": c.phone, "رقم العداد": c.meter_no, "العنوان": c.address,
-      "استثنائي": c.is_special ? "نعم" : "", "الحالة": STATUS[c.status], "حالة الدفع": PAY[c.pay_status] ?? "",
+      "فئة السعر": Billing.tierName(c, settings) ?? "عام", "الحالة": STATUS[c.status], "حالة الدفع": PAY[c.pay_status] ?? "",
       "الرصيد": Number(c.balance), "آخر قراءة": c.last_value ?? "", "قراءة الدورة الحالية": c.current_value ?? "",
       "فاتورة الدورة الحالية": c.current_invoice ?? "", "أيام التأخير": c.late_days ?? "", "الالتزام": COMP[c.compliance] ?? "",
     };
@@ -41,7 +42,7 @@ export class Exporter {
 
   static async customers(app, list) {
     try {
-      await Exporter.writeWorkbook({ "المشتركون": list.map(Exporter.customerRow) }, `المشتركون-${Fmt.isoDate()}.xlsx`);
+      await Exporter.writeWorkbook({ "المشتركون": list.map((c) => Exporter.customerRow(c, app.store.state.settings)) }, `المشتركون-${Fmt.isoDate()}.xlsx`);
     } catch (e) { Toast.error(e.message); }
   }
 
@@ -72,7 +73,7 @@ export class Exporter {
       })),
       ledger: ledger.map((l) => ({ "التاريخ": Fmt.dateTime(l.created_at), "رقم الحساب": acc(l.customer_id), "الاسم": name(l.customer_id), "النوع": KIND[l.kind], "المبلغ": Number(l.amount), "البيان": l.note })),
       expenses: expenses.map((e) => ({ "التاريخ": e.spent_on, "البند": e.category, "المبلغ": Number(e.amount), "ملاحظة": e.note })),
-      debts: store.state.customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).map(Exporter.customerRow),
+      debts: store.state.customers.filter((c) => c.balance > 0).sort((a, b) => b.balance - a.balance).map((c) => Exporter.customerRow(c, store.state.settings)),
     };
   }
 

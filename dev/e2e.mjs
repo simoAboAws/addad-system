@@ -69,7 +69,7 @@ for (const c of customers) {
   await p.fill('.modal input[name="phone"]', c.phone);
   await p.fill('.modal input[name="initial_reading"]', c.initial);
   await p.fill('.modal input[name="opening_balance"]', c.debt);
-  if (c.special) await p.click('.modal .toggle:has(input[name="is_special"])');
+  if (c.special) await p.selectOption('.modal select[name="price_class"]', "special");
   if (c === customers[0]) await shot(p, "customer-form");
   await p.click(".modal >> text=إضافة المشترك");
   await p.waitForSelector(".modal", { state: "detached" });
@@ -85,7 +85,7 @@ if (JSON.stringify(names) !== JSON.stringify(wantOrder)) throw new Error(`الت
 const letters = await p.$$eval(".letter-head__char", (els) => els.map((x) => x.textContent).join(""));
 if (letters !== "أخسلم") throw new Error(`عناوين الأحرف غلط: ${letters}`);
 const specialOpt = await p.$eval('select[aria-label="تصفية حسب الحالة"] option[value="special"]', (o) => o.textContent);
-if (specialOpt !== "استثنائي (1)") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
+if (specialOpt !== "سعر استثنائي (1)") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
 await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "special");
 const filtered = await p.$$eval(".ccard__name", (els) => els.map((x) => x.textContent));
 if (filtered.join() !== "خالد عيسى") throw new Error(`الفلتر غلط: ${filtered.join("، ")}`);

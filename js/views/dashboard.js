@@ -80,7 +80,7 @@ export class DashboardView {
         h("div", {}, h("h2", { text: "مرحباً بك في عدّاد" }), h("p", { text: "ابدأ بإضافة المشتركين، ثم افتح أول دورة قراءات." })),
         h("div", { class: "cycle-bar__actions" },
           h("a", { class: "btn btn--ghost-light", href: "#/customers", text: "المشتركون" }),
-          store.writable && h("button", { class: "btn btn--amber", text: "بدء الدورة 1", on: { click: () => this.#newCycle() } })));
+          store.writable && h("button", { class: "btn btn--amber", text: `بدء الدورة ${this.#nextNumber()}`, on: { click: () => this.#newCycle() } })));
     }
     const pct = st.customers_total ? Math.round((st.readings_done / st.customers_total) * 100) : 0;
     const collectedPct = st.due_cycle ? Math.round(((st.collected_cycle ?? 0) / st.due_cycle) * 100) : 0;
@@ -195,6 +195,12 @@ export class DashboardView {
       h("strong", { text: n.title }), n.body && h("span", { class: "muted", text: n.body }), h("time", { class: "muted", text: Fmt.ago(n.created_at) }))))];
   }
 
+  /** رقم الدورة الجاية: بعد الحالية، أو بعد الرقم الأساسي من الإعدادات (مثلاً 5 من كشف قديم ← 6) */
+  #nextNumber() {
+    const { cycle, settings } = this.#app.store.state;
+    return Math.max(cycle?.number ?? 0, Number(settings?.cycle_base ?? 0)) + 1;
+  }
+
   async #newCycle() {
     const { store, api } = this.#app;
     const wd = store.state.settings?.reading_weekday ?? 4;
@@ -204,7 +210,7 @@ export class DashboardView {
     const date = input({ name: "date", type: "date", value: Fmt.isoDate(next) });
     const cy = store.state.cycle;
     let modal;
-    const go = h("button", { class: "btn btn--primary", text: cy ? `بدء الدورة ${cy.number + 1}` : "بدء الدورة 1" });
+    const go = h("button", { class: "btn btn--primary", text: `بدء الدورة ${this.#nextNumber()}` });
     go.addEventListener("click", () => busy(go, async () => {
       try {
         await api.rpc("open_cycle", { p_date: date.value || null });

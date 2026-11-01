@@ -6,6 +6,7 @@ import { statusBadge, emptyState, complianceMark, balanceText } from "../ui/comp
 import { openCustomerForm, sendReminders } from "./actions.js";
 import { CustomerDetail } from "./customer-detail.js";
 import { Exporter } from "../core/exporter.js";
+import { Billing } from "../core/billing.js";
 
 const FILTERS = [
   { id: "all", label: "جميع الحالات", test: () => true },
@@ -13,7 +14,7 @@ const FILTERS = [
   { id: "partial", label: "مسدَّد جزئياً", test: (c) => c.pay_status === "partial" && c.status === "active" },
   { id: "late", label: "متأخر عن السداد", test: (c) => c.pay_status === "late" },
   { id: "disconnected", label: "مفصول", test: (c) => c.status === "disconnected" },
-  { id: "special", label: "استثنائي", test: (c) => c.is_special },
+  { id: "special", label: "سعر استثنائي", test: (c) => Billing.isSpecial(c) },
   { id: "unread", label: "لم تتم القراءة", test: (c) => !c.read_this_cycle && c.status !== "archived" },
   { id: "new", label: "جديد", test: (c) => c.is_new },
   { id: "archived", label: "مؤرشف", test: (c) => c.status === "archived" },
@@ -62,7 +63,7 @@ export function smartFilter(customers, rawQuery) {
       tests.push((c) => op(Number(c[field] ?? 0)));
     } else if (tok === "متأخر" || tok === "متأخرين" || tok === "متأخرون") tests.push((c) => c.pay_status === "late");
     else if (tok === "مفصول" || tok === "مفصولين" || tok === "مفصولون") tests.push((c) => c.status === "disconnected");
-    else if (tok === "استثنائي") tests.push((c) => c.is_special);
+    else if (tok === "استثنائي") tests.push((c) => Billing.isSpecial(c));
     else if (tok === "جديد") tests.push((c) => c.is_new);
     else if (tok === "مديون" || tok === "دين") tests.push((c) => c.balance > 0);
     else words.push(tok.toLowerCase());
@@ -208,7 +209,7 @@ export class CustomersView {
     return h("a", { class: `ccard ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
       h("div", { class: "ccard__main" },
         h("div", { class: "ccard__title" },
-          h("strong", { class: "ccard__name", text: c.name }), c.is_special && starMark(),
+          h("strong", { class: "ccard__name", text: c.name }), Billing.isSpecial(c) && starMark(Billing.tierName(c, this.#app.store.state.settings)),
           complianceMark(c.compliance, { withLabel: false })),
         h("span", { class: "ccard__meta" },
           h("span", { text: `رقم الحساب ${Fmt.account(c)}` }),
@@ -222,7 +223,7 @@ export class CustomersView {
   #row(c) {
     return h("a", { class: `ctable__row ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
       h("span", { class: "muted", text: String(Fmt.account(c)) }),
-      h("span", { class: "ctable__name" }, h("strong", { text: c.name }), c.is_special && starMark()),
+      h("span", { class: "ctable__name" }, h("strong", { text: c.name }), Billing.isSpecial(c) && starMark(Billing.tierName(c, this.#app.store.state.settings))),
       h("span", { class: "ltr", text: c.phone || "—" }),
       h("span", { class: c.read_this_cycle ? "" : "muted", text: c.read_this_cycle ? Fmt.num(c.current_value) : "لم تتم القراءة" }),
       h("span", {}, statusBadge(c)),

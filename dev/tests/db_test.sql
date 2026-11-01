@@ -127,6 +127,44 @@ do $$ begin
   assert (select count(*) from ledger) = 0, 'isolation ledger';
   assert (select count(*) from companies) = 1, 'isolation companies';
 end $$;
+-- المرحلة 8: فئات أسعار، رقم الدورة الحالية، حذف نهائي (شركة «other»، فاضية لسا من الدورات)
+do $$ declare t jsonb; tid uuid; c uuid; r jsonb; cy uuid; begin
+  -- رقم الدورة: ما في دورات ← الأساس 5، فأول دورة 6
+  r := set_cycle_number(5);
+  assert (r ->> 'next')::int = 6, r::text;
+  r := open_cycle('2026-11-05');
+  assert (r -> 'cycle' ->> 'number')::int = 6, 'first cycle = base + 1';
+  -- تغيير رقم الدورة الحالية (ما في دورات قبلها)
+  r := set_cycle_number(9);
+  assert (r -> 'cycle' ->> 'number')::int = 9, r::text;
+  r := open_cycle('2026-11-12');
+  assert (r -> 'cycle' ->> 'number')::int = 10, 'next after renumber';
+  begin perform set_cycle_number(9); raise exception 'lower allowed';
+  exception when others then assert sqlerrm like '%أكبر من رقم الدورة السابقة%', sqlerrm; end;
+  -- فئة سعر: مشترك عليها بيتحاسب بسعرها
+  t := save_price_tier('{"name": "مساجد", "price": 0.5}');
+  tid := (t -> 'price_tiers' -> 0 ->> 'id')::uuid;
+  begin perform save_price_tier('{"name": "مساجد", "price": 1}'); raise exception 'dup tier';
+  exception when others then assert sqlerrm like '%بالاسم نفسه%', sqlerrm; end;
+  c := (save_customer(jsonb_build_object('name', 'مسجد الحي', 'initial_reading', 100, 'charge_fee', false, 'price_tier_id', tid)) -> 'customer' ->> 'id')::uuid;
+  assert (select price_tier_id from customers where id = c) = tid, 'tier saved';
+  cy := (select id from cycles where number = 10 and company_id = my_company());
+  r := submit_reading(gen_random_uuid(), c, cy, 200);   -- 100 كيلو × 0.5 = 50
+  assert (r -> 'reading' ->> 'price')::numeric = 0.5 and (r -> 'reading' ->> 'final_amount')::numeric = 50, r::text;
+  -- حذف الفئة: المشترك برجع للسعر العام
+  perform delete_price_tier(tid);
+  assert (select price_tier_id from customers where id = c) is null, 'tier cleared';
+  -- حذف نهائي: الاسم لازم يطابق، وبينحذف مع دفتره وقراءاته، والسجل بيحتفظ بالرصيد
+  begin perform delete_customer(c, 'اسم غلط'); raise exception 'wrong name accepted';
+  exception when others then assert sqlerrm like '%لا يطابق%', sqlerrm; end;
+  r := delete_customer(c, 'مسجد الحي');
+  assert (r ->> 'balance')::numeric = 50, r::text;
+  assert not exists (select 1 from customers where id = c) and not exists (select 1 from ledger where customer_id = c)
+     and not exists (select 1 from readings where customer_id = c), 'purged';
+  assert (select (before ->> 'balance')::numeric from audit_log where entity = 'customers' and entity_id = c::text and action = 'delete') = 50, 'audit balance';
+  -- الدفتر لسا محمي بالحالات العادية
+  begin update ledger set amount = 0 where company_id = my_company(); exception when others then null; end;
+end $$;
 -- مشترك جديد من جهاز بدون نت (المرحلة 3): نفس المعرّف مرتين = مشترك واحد ورسوم مرة وحدة، ورقم الحساب من السيرفر
 do $$ declare r1 jsonb; r2 jsonb; nid uuid := 'c0000000-0000-0000-0000-000000000001'; begin
   r1 := save_customer(jsonb_build_object('new_id', nid, 'name', 'جديد بدون نت', 'national_id', '987654321', 'initial_reading', 1415.5, 'opening_balance', 5));

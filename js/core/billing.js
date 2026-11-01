@@ -25,8 +25,22 @@ export class Billing {
     return { minKwh: Number(settings.min_kwh ?? 0.7), minAmount: Number(settings.min_amount ?? 25) };
   }
 
+  /** سعر الكيلو للمشترك: فئته الاستثنائية إذا عنده، وإلا «استثنائي» الأساسي، وإلا السعر العام */
   static priceFor(customer, settings) {
+    const tier = customer.price_tier_id && settings.price_tiers?.find((t) => t.id === customer.price_tier_id);
+    if (tier) return Number(tier.price);
     return Number(customer.is_special ? settings.price_special : settings.price_general);
+  }
+
+  /** اسم فئة السعر للعرض (أو null للسعر العام) */
+  static tierName(customer, settings) {
+    if (customer.price_tier_id) return settings?.price_tiers?.find((t) => t.id === customer.price_tier_id)?.name ?? "فئة استثنائية";
+    return customer.is_special ? "استثنائي" : null;
+  }
+
+  /** عنده سعر استثنائي (الأساسي أو فئة)؟ للنجمة والفلتر */
+  static isSpecial(customer) {
+    return !!(customer.is_special || customer.price_tier_id);
   }
 }
 
