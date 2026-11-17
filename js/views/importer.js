@@ -13,6 +13,7 @@ const FIELDS = [
   { key: "national_id", label: "رقم الهوية", names: ["رقم الهوية", "الهوية", "هوية"] },
   { key: "meter_no", label: "رقم العداد", names: ["رقم العداد", "رقم الساعة"] },
   { key: "address", label: "العنوان", names: ["العنوان", "المنطقة", "السكن"] },
+  { key: "panel", label: "رقم الطبلون", names: ["رقم الطبلون", "الطبلون", "طبلون", "رقم اللوحه"] },
   { key: "initial_reading", label: "القراءة الحالية", names: ["القراءة الحالية", "قراءة العداد الحالية", "قراءة العداد", "اخر قراءة", "القراءة"], not: ["السابقه"] },
   { key: "opening_balance", label: "المبلغ المستحق (دين سابق)", names: ["اجمالي الفواتير المستحقه", "اجمالي الفواتير", "الاجمالي المستحق", "المبلغ المستحق", "الدين", "دين سابق", "الرصيد"] },
   { key: "notes", label: "ملاحظات", names: ["ملاحظات", "ملاحظه"] },
@@ -148,6 +149,7 @@ export function buildRows(rows, headerRow, map, existing) {
     if (nid && nid.length !== 9) add("error", "يجب أن يتكون رقم الهوية من 9 أرقام");
     it.meter_no = val(r, "meter_no") === null ? "" : String(val(r, "meter_no")).trim();
     it.address = val(r, "address") === null ? "" : String(val(r, "address")).trim();
+    it.panel = val(r, "panel") === null ? "" : Fmt.digits(String(val(r, "panel"))).trim();
     out.push(it);
   });
 
@@ -224,7 +226,7 @@ function stepPick(app, body, m) {
   mount(body,
     h("p", { class: "muted", text: "اختر ملف Excel يحتوي على بيانات المشتركين. سيتعرّف النظام على الأعمدة تلقائياً، وتظهر معاينة كاملة قبل الحفظ، ولن يُحفظ أي شيء قبل تأكيدك." }),
     h("ul", { class: "importer__hints" },
-      h("li", { text: "الأعمدة المدعومة: رقم الحساب، الاسم (مطلوب)، رقم الجوال، رقم الهوية، رقم العداد، العنوان، القراءة الحالية، المبلغ المستحق، ملاحظات." }),
+      h("li", { text: "الأعمدة المدعومة: رقم الحساب، الاسم (مطلوب)، رقم الجوال، رقم الهوية، رقم العداد، العنوان، رقم الطبلون، القراءة الحالية، المبلغ المستحق، ملاحظات." }),
       h("li", { text: "القراءة الحالية تصبح القراءة الأولى للمشترك، والمبلغ المستحق يُسجَّل رصيداً افتتاحياً، دون رسوم اشتراك." }),
       h("li", { text: "عبارة «- مفصول» أو «- موقوف» بعد الاسم تُحذف ويُسجَّل المشترك مفصولاً." }),
       h("li", { text: "المشترك الذي رقم حسابه موجود مسبقاً بالاسم نفسه يُتخطّى، فلا تتكرر البيانات عند إعادة الاستيراد." })),
@@ -276,7 +278,7 @@ function stepPreview(app, body, m, ctx) {
         h("div", { class: "import-row__title" }, nameEl, r.status === "disconnected" && badge("مفصول", "dark"), badge(lv[0], lv[1])),
         h("span", { class: "import-row__meta" },
           `سطر ${r.line} · رقم الحساب ${r.account_no}${r.assigned ? " (تلقائي)" : ""}`,
-          r.phone ? ` · ${r.phone}` : "", r.national_id ? ` · هوية ${r.national_id}` : "",
+          r.phone ? ` · ${r.phone}` : "", r.national_id ? ` · هوية ${r.national_id}` : "", r.panel ? ` · طبلون ${r.panel}` : "",
           ` · القراءة ${Fmt.num(r.initial_reading)}`, r.opening_balance ? ` · مستحق ${Fmt.money(r.opening_balance)}` : ""),
         r.notes && h("span", { class: "import-row__notes", text: r.notes }),
         r.issues.length > 0 && h("ul", { class: "import-row__issues" }, r.issues.map((x) => h("li", { class: x.level === "error" ? "text-danger" : "text-warn", text: x.text })))));
@@ -319,7 +321,7 @@ async function stepImport(app, body, m, rows) {
     const part = rows.slice(i, i + CHUNK);
     try {
       const r = await api.rpc("import_customers", { p_rows: part.map((x) => ({
-        account_no: x.account_no, name: x.name, phone: x.phone, national_id: x.national_id, meter_no: x.meter_no, address: x.address,
+        account_no: x.account_no, name: x.name, phone: x.phone, national_id: x.national_id, meter_no: x.meter_no, address: x.address, panel: x.panel,
         initial_reading: x.initial_reading, opening_balance: x.opening_balance, status: x.status, notes: x.notes,
       })) });
       (r.rows ?? []).forEach((res) => results.push({ ...res, row: part[res.i - 1] }));

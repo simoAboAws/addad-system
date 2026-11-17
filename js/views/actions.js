@@ -87,6 +87,7 @@ export async function openCustomerForm(app, customer = null) {
     field("رقم العداد", input({ name: "meter_no", value: c.meter_no, dir: "ltr" })),
     field("العنوان", input({ name: "address", value: c.address })),
     field("ترتيب الجولة", input({ name: "route_order", value: c.route_order ?? "", inputmode: "numeric", dir: "ltr" }), { hint: "ترتيب المشترك في جولة القراءات" }),
+    field("رقم الطبلون", panelInput(store, c.panel), { hint: "تظهر للقارئ أسماء مشتركي الطبلون الذي يختاره فقط" }),
     isNew && field("قراءة العداد الحالية", input({ name: "initial_reading", value: Fmt.plain(c.initial_reading ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "تُحتسب الفاتورة الأولى ابتداءً من هذه القراءة" }),
     isNew && field("مستحقات سابقة (₪)", input({ name: "opening_balance", value: Fmt.plain(c.opening_balance ?? 0), inputmode: "decimal", dir: "ltr" }), { hint: "في حال وجود مبلغ مستحق سابقاً" }),
     store.isAdmin && field("فئة السعر", select("price_class", [
@@ -109,6 +110,7 @@ export async function openCustomerForm(app, customer = null) {
     const payload = {
       ...(isNew ? {} : { id: c.id }),
       name: d.name, national_id: nid, phone: Fmt.digits(d.phone).replace(/[^\d+]/g, ""), meter_no: d.meter_no, address: d.address, notes: d.notes,
+      panel: Fmt.digits(d.panel ?? "").trim(),
       route_order: d.route_order ? Number(Fmt.digits(d.route_order)) : undefined,
     };
     if (store.isAdmin) {
@@ -136,6 +138,21 @@ export async function openCustomerForm(app, customer = null) {
   }));
   modal = new Modal({ title: isNew ? "مشترك جديد" : "تعديل بيانات المشترك", body: form, size: "lg", footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", type: "button", on: { click: () => modal.close() } }), save] });
   return modal.open();
+}
+
+/** الطبلونات الموجودة (مرتّبة طبيعياً: 2 قبل 10) */
+export function panelsOf(customers) {
+  const coll = new Intl.Collator("ar", { numeric: true, sensitivity: "base" });
+  return [...new Set(customers.map((c) => (c.panel ?? "").trim()).filter(Boolean))].sort(coll.compare);
+}
+
+/** حقل الطبلون مع اقتراح الطبلونات الموجودة */
+export function panelInput(store, value = "", name = "panel") {
+  const id = `panels-${Math.random().toString(36).slice(2, 8)}`;
+  const inp = input({ name, value: value ?? "", placeholder: "مثال: 3" });
+  inp.setAttribute("list", id);
+  return h("span", { class: "panel-input" }, inp,
+    h("datalist", { id }, panelsOf(store.state.customers).map((p) => h("option", { value: p }))));
 }
 
 /** إضافة مشترك جديد عبر صندوق الصادر. بيرجع صف المشترك، أو null إذا رفضه السيرفر (والسبب بـ err) */

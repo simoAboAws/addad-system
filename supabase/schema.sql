@@ -51,7 +51,7 @@ create table if not exists public.company_settings (
   new_sub_fee       numeric(10,2) not null default 50,
   transfer_number   text not null default '',
   transfer_label    text not null default 'جوال باي/بال باي',
-  sms_template      text not null default E'دورة {رقم_الدورة} | فاتورتك {الفاتورة}ش\nالقراءة الحالية {القراءة_الحالية} (السابقة {القراءة_السابقة})\nدين سابق {الدين_السابق}ش | المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي',
+  sms_template      text not null default E'فاتورتك {الفاتورة}ش\nالقراءة الحالية {القراءة_الحالية} (السابقة {القراءة_السابقة})\nدين سابق {الدين_السابق}ش | المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي',
   reminder_template text not null default E'تذكير: المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي',
   receipt_template  text not null default E'وصلتنا دفعتك {المبلغ}ش، شكراً لك\nالمتبقي عليك {المتبقي}ش',
   receipt_sms       boolean not null default false,
@@ -112,8 +112,15 @@ create table if not exists public.price_tiers (
 );
 create index if not exists price_tiers_company_idx on public.price_tiers(company_id);
 alter table public.customers add column if not exists price_tier_id uuid references public.price_tiers(id) on delete set null;
+-- الطبلون: كل طبلون (رقم أو اسم) فيه مجموعة مشتركين، وجولة القراءة بتتصفّى حسبه
+alter table public.customers add column if not exists panel text not null default '';
 -- رقم الدورة الأساسي (مثلاً 5 من كشف قديم): أول دورة بالتطبيق بتاخد الرقم + 1
 alter table public.company_settings add column if not exists cycle_base int not null default 0;
+-- رسالة الزبون بدون رقم الدورة (17/11): بتعتمد على القراءة السابقة والحالية بس
+alter table public.company_settings alter column sms_template set default
+  E'فاتورتك {الفاتورة}ش\nالقراءة الحالية {القراءة_الحالية} (السابقة {القراءة_السابقة})\nدين سابق {الدين_السابق}ش | المطلوب {المجموع}ش\nتحويل {رقم_التحويل} جوال باي/بال باي';
+update public.company_settings set sms_template = substr(sms_template, char_length('دورة {رقم_الدورة} | ') + 1)
+where left(sms_template, char_length('دورة {رقم_الدورة} | ')) = 'دورة {رقم_الدورة} | ';
 -- رقم الهوية: ثابت وما بيتكرر داخل الشركة
 alter table public.customers add column if not exists national_id text not null default '';
 create unique index if not exists customers_national_id_uniq on public.customers(company_id, national_id) where national_id <> '';
@@ -481,6 +488,8 @@ begin
   if tg_table_name = 'companies' then cid := coalesce(new.id, old.id);
   else cid := coalesce((a ->> 'company_id')::uuid, (b ->> 'company_id')::uuid); end if;
   if tg_op = 'UPDATE' and b = a then return new; end if;
+  -- إعادة ضبط بيانات الشركة: سطر واحد بالسجل بدل آلاف الأسطر
+  if current_setting('addad.reset_company', true) = cid::text then return coalesce(new, old); end if;
   insert into audit_log(company_id, actor, action, entity, entity_id, before, after)
   values (cid, auth.uid(), lower(tg_op), tg_table_name,
           coalesce(a ->> 'id', b ->> 'id', a ->> 'company_id'), b, a);
@@ -506,6 +515,8 @@ begin
   if tg_op = 'DELETE' and current_setting('addad.purge_customer', true) = old.customer_id::text then return old; end if;
   -- الحذف النهائي للشركة (purge_company من دالة admin-users لمطوّر المنصة)
   if tg_op = 'DELETE' and current_setting('addad.purge_company', true) = old.company_id::text then return old; end if;
+  -- إعادة ضبط بيانات الشركة (reset_company_data للمدير)
+  if tg_op = 'DELETE' and current_setting('addad.reset_company', true) = old.company_id::text then return old; end if;
   raise exception using message = 'قيود الدفتر ثابتة، ويتم التصحيح بقيد عكسي فقط', errcode = 'P0001', hint = 'ledger_immutable';
 end $$;
 drop trigger if exists trg_ledger_immutable on public.ledger;
@@ -599,7 +610,10 @@ select
                                                        as late_days,
   (c.created_at > now() - interval '30 days')          as is_new,
   av.avg_consumption,
-  cp.score                                             as compliance
+  cp.score                                             as compliance,
+  -- مين قرأ عداد المشترك بالدورة الحالية ومتى (عشان ما يقراه موظف ثاني مرة ثانية)
+  (select coalesce(nullif(pf.full_name, ''), pf.username) from profiles pf where pf.id = cr.entered_by) as current_read_by,
+  cr.created_at                                        as current_read_at
 from customers c
 join company_settings s on s.company_id = c.company_id
 left join cur on cur.company_id = c.company_id
@@ -607,7 +621,7 @@ left join lateral (select sum(amount) as balance from ledger l where l.customer_
 left join lateral (
   select r.value, r.created_at, cy.number as cycle_number from readings r join cycles cy on cy.id = r.cycle_id
   where r.customer_id = c.id order by cy.number desc limit 1) lr on true
-left join lateral (select id, value, final_amount from readings r where r.customer_id = c.id and r.cycle_id = cur.cycle_id) cr on true
+left join lateral (select id, value, final_amount, entered_by, created_at from readings r where r.customer_id = c.id and r.cycle_id = cur.cycle_id) cr on true
 left join lateral (
   select r.value, r.created_at from readings r join cycles cy on cy.id = r.cycle_id
   where r.customer_id = c.id and cy.number < cur.number order by cy.number desc limit 1) pv on true
@@ -896,12 +910,12 @@ begin
       perform fail('رقم الحساب مستخدم لمشترك آخر', 'duplicate');
     end if;
     insert into customers(id, company_id, account_no, name, national_id, phone, meter_no, address, is_special, price_tier_id, route_order,
-                          initial_reading, notes, created_by)
+                          initial_reading, notes, panel, created_by)
     values (coalesce(new_id, gen_random_uuid()), cid, acc, trim(p ->> 'name'), coalesce(trim(p ->> 'national_id'), ''), coalesce(trim(p ->> 'phone'), ''), coalesce(trim(p ->> 'meter_no'), ''),
             coalesce(trim(p ->> 'address'), ''), coalesce((p ->> 'is_special')::boolean, false),
             (select t.id from price_tiers t where t.id = nullif(p ->> 'price_tier_id', '')::uuid and t.company_id = cid),
             coalesce((p ->> 'route_order')::int, acc), coalesce((p ->> 'initial_reading')::numeric, 0),
-            coalesce(p ->> 'notes', ''), auth.uid())
+            coalesce(p ->> 'notes', ''), coalesce(trim(p ->> 'panel'), ''), auth.uid())
     returning * into c;
     select * into s from company_settings where company_id = cid;
     if coalesce((p ->> 'charge_fee')::boolean, true) and s.new_sub_fee > 0 then
@@ -933,7 +947,8 @@ begin
                            then (select t.id from price_tiers t where t.id = nullif(p ->> 'price_tier_id', '')::uuid and t.company_id = cid)
                            else price_tier_id end,
       route_order = coalesce((p ->> 'route_order')::int, route_order),
-      notes = coalesce(p ->> 'notes', notes)
+      notes = coalesce(p ->> 'notes', notes),
+      panel = coalesce(trim(p ->> 'panel'), panel)
     where id = c.id returning * into c;
   end if;
   return jsonb_build_object('status', 'ok', 'customer', to_jsonb(c));
@@ -965,9 +980,10 @@ begin
       end if;
       acc := coalesce(acc, (select coalesce(max(account_no), 0) + 1 from customers where company_id = cid));
       st := case when r ->> 'status' = 'disconnected' then 'disconnected' else 'active' end;
-      insert into customers(company_id, account_no, name, national_id, phone, meter_no, address, status, route_order, initial_reading, notes, created_by)
+      insert into customers(company_id, account_no, name, national_id, phone, meter_no, address, status, route_order, initial_reading, notes, panel, created_by)
       values (cid, acc, trim(r ->> 'name'), nid, coalesce(trim(r ->> 'phone'), ''), coalesce(trim(r ->> 'meter_no'), ''),
-              coalesce(trim(r ->> 'address'), ''), st, acc, coalesce((r ->> 'initial_reading')::numeric, 0), coalesce(r ->> 'notes', ''), auth.uid())
+              coalesce(trim(r ->> 'address'), ''), st, acc, coalesce((r ->> 'initial_reading')::numeric, 0), coalesce(r ->> 'notes', ''),
+              coalesce(trim(r ->> 'panel'), ''), auth.uid())
       returning * into c;
       opening := coalesce((r ->> 'opening_balance')::numeric, 0);
       if opening <> 0 then
@@ -1068,6 +1084,88 @@ revoke execute on function public.price_tiers_json(uuid), public.save_price_tier
   public.set_cycle_number(int), public.delete_customer(uuid, text) from public, anon;
 grant execute on function public.price_tiers_json(uuid), public.save_price_tier(jsonb), public.delete_price_tier(uuid),
   public.set_cycle_number(int), public.delete_customer(uuid, text) to authenticated;
+
+-- هل انقرا المشترك بهالدورة؟ (فحص سريع قبل الحفظ، عشان موظفين ما يقروا نفس العداد)
+create or replace function public.reading_status(p_customer uuid, p_cycle uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cid uuid := my_company(); r readings;
+begin
+  if cid is null or not (has_perm('readings') or is_company_admin(cid)) then perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden'); end if;
+  select * into r from readings where customer_id = p_customer and cycle_id = p_cycle and company_id = cid;
+  if r.id is null then return jsonb_build_object('read', false); end if;
+  return jsonb_build_object('read', true, 'value', r.value, 'at', r.created_at, 'mine', r.entered_by = auth.uid(),
+    'by', (select coalesce(nullif(full_name, ''), username) from profiles where id = r.entered_by));
+end $$;
+revoke execute on function public.reading_status(uuid, uuid) from public, anon;
+grant execute on function public.reading_status(uuid, uuid) to authenticated;
+
+-- توزيع مجموعة مشتركين على طبلون (أو شيلهم منه بقيمة فاضية)
+create or replace function public.set_customers_panel(p_ids uuid[], p_panel text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; n int;
+begin
+  cid := require_perm('customers');
+  update customers set panel = coalesce(trim(p_panel), '') where company_id = cid and id = any(p_ids);
+  get diagnostics n = row_count;
+  return jsonb_build_object('status', 'ok', 'updated', n);
+end $$;
+revoke execute on function public.set_customers_panel(uuid[], text) from public, anon;
+grant execute on function public.set_customers_panel(uuid[], text) to authenticated;
+
+-- إعادة ضبط بيانات الشركة (المدير): بتحذف الحركات بس وبتحافظ على المشتركين والإعدادات والأسعار والموظفين.
+-- قراءة كل مشترك الأخيرة بتصير قراءته الأولى، والأرصدة بترجع صفر، وترقيم الدورات بيكمل من آخر رقم.
+create or replace function public.reset_preview() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cid uuid;
+begin
+  cid := require_perm('admin');
+  return jsonb_build_object(
+    'customers', (select count(*) from customers where company_id = cid),
+    'cycles', (select count(*) from cycles where company_id = cid),
+    'readings', (select count(*) from readings where company_id = cid),
+    'payments', (select count(*) from payments where company_id = cid),
+    'messages', (select count(*) from messages where company_id = cid),
+    'debt', (select coalesce(sum(amount), 0) from ledger where company_id = cid));
+end $$;
+
+create or replace function public.reset_company_data(p_confirm_name text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; co companies; last_no int; n_readings int; n_customers int;
+begin
+  cid := require_perm('admin');
+  select * into co from companies where id = cid for update;
+  if trim(coalesce(p_confirm_name, '')) <> trim(co.name) then perform fail('الاسم المكتوب لا يطابق اسم الشركة', 'invalid'); end if;
+  select greatest(coalesce(max(number), 0), (select cycle_base from company_settings where company_id = cid)) into last_no
+  from cycles where company_id = cid;
+  select count(*) into n_readings from readings where company_id = cid;
+  perform set_config('addad.reset_company', cid::text, true);
+  -- آخر قراءة لكل مشترك بتصير قراءته الأولى
+  update customers c set initial_reading = lr.value
+  from (select distinct on (r.customer_id) r.customer_id, r.value
+        from readings r join cycles cy on cy.id = r.cycle_id
+        where r.company_id = cid order by r.customer_id, cy.number desc, r.created_at desc) lr
+  where c.id = lr.customer_id and c.company_id = cid;
+  get diagnostics n_customers = row_count;
+  delete from notifications where company_id = cid;
+  delete from messages where company_id = cid;
+  delete from disconnections where company_id = cid;
+  delete from ledger where company_id = cid;
+  delete from payments where company_id = cid;
+  delete from reading_edits where company_id = cid;
+  delete from readings where company_id = cid;
+  delete from cash_closings where company_id = cid;
+  delete from main_meter_readings where company_id = cid;
+  delete from expenses where company_id = cid;
+  delete from cycles where company_id = cid;
+  update company_settings set cycle_base = coalesce(last_no, 0) where company_id = cid;
+  perform set_config('addad.reset_company', '', true);
+  insert into audit_log(company_id, actor, action, entity, entity_id, after)
+  values (cid, auth.uid(), 'reset', 'companies', cid::text,
+          jsonb_build_object('readings', n_readings, 'customers_updated', n_customers, 'last_cycle', last_no));
+  return jsonb_build_object('status', 'ok', 'readings', n_readings, 'next_cycle', coalesce(last_no, 0) + 1);
+end $$;
+revoke execute on function public.reset_preview(), public.reset_company_data(text) from public, anon;
+grant execute on function public.reset_preview(), public.reset_company_data(text) to authenticated;
 
 -- حذف شركة نهائياً (مطوّر المنصة): معاينة، نسخة احتياطية كاملة قبل الحذف، والحذف نفسه
 create or replace function public.company_purge_preview(p_company uuid) returns jsonb

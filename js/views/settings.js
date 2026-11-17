@@ -5,6 +5,7 @@ import { Sms } from "../core/billing.js";
 import { Toast, Modal, field, input, toggle, select, formData, busy, sectionTitle } from "../ui/components.js";
 import { Logo } from "../core/logo.js";
 import { openImport } from "./importer.js";
+import { Exporter } from "../core/exporter.js";
 
 export class SettingsView {
   #app;
@@ -117,6 +118,55 @@ export class SettingsView {
       h("div", { class: "row-actions" }, btn));
   }
 
+  /** منطقة الخطر: إعادة ضبط بيانات الشركة (الحركات بس) */
+  #resetCard() {
+    return h("section", { class: "card danger-zone" }, sectionTitle("إعادة ضبط بيانات الشركة"),
+      h("p", { class: "muted small", text: "حذف جميع الحركات (الدورات والقراءات والدفعات والدفتر والرسائل والمصاريف ومطابقات الصندوق)، مع الإبقاء على المشتركين والأسعار والإعدادات والموظفين. تصبح آخر قراءة لكل مشترك قراءته الأولى، وتُصفَّر الأرصدة." }),
+      h("div", { class: "row-actions", style: { marginTop: "12px" } },
+        h("button", { class: "btn btn--danger-ghost", type: "button", disabled: !this.#app.store.writable, on: { click: () => this.#reset() } },
+          icon("refresh", 18), h("span", { text: "إعادة ضبط البيانات" }))));
+  }
+
+  async #reset() {
+    const { api, store, outbox } = this.#app;
+    if (outbox.items.length) { Toast.error("توجد عمليات بانتظار المزامنة على هذا الجهاز. يُرجى إتمام المزامنة أولاً."); return; }
+    let preview;
+    try { preview = await api.rpc("reset_preview"); } catch (e) { Toast.error(e.network ? "تتطلب إعادة الضبط اتصالاً بالإنترنت" : e.message); return; }
+    const name = store.state.company?.name ?? "";
+    let m;
+    const nameIn = h("input", { class: "input", attrs: { type: "text", autocomplete: "off", "aria-label": "اسم الشركة للتأكيد" } });
+    const backup = h("input", { attrs: { type: "checkbox" }, name: "backup", checked: true });
+    const err = h("p", { class: "field__error" });
+    const go = h("button", { class: "btn btn--danger", type: "button", disabled: true }, icon("refresh", 18), h("span", { text: "إعادة الضبط" }));
+    nameIn.addEventListener("input", () => { go.disabled = nameIn.value.trim() !== name.trim(); err.textContent = ""; });
+    go.addEventListener("click", () => busy(go, async () => {
+      try {
+        if (backup.checked) await Exporter.backup(this.#app);
+        const r = await api.rpc("reset_company_data", { p_confirm_name: nameIn.value.trim() });
+        await store.refresh();
+        this.#app.custHistory?.prefetch({ force: true });
+        m.close(true);
+        Toast.ok(`تمت إعادة ضبط البيانات. الدورة القادمة رقم ${r.next_cycle}.`);
+        this.#render();
+      } catch (e) { err.textContent = e.network ? "تتطلب إعادة الضبط اتصالاً بالإنترنت" : e.message; }
+    }));
+    const stat = (n, label) => h("div", { class: "msg-stat" }, h("strong", { text: Fmt.num(n) }), h("span", { text: label }));
+    m = new Modal({
+      title: "إعادة ضبط بيانات الشركة", size: "sm",
+      body: h("div", { class: "stack" },
+        h("div", { class: "alert alert--danger alert--icon" }, icon("alert", 18),
+          h("span", { text: "سيُحذف ما يلي نهائياً: الدورات والقراءات والدفعات وقيود الدفتر والرسائل والإشعارات والمصاريف ومطابقات الصندوق وسجل الفصل. لا يمكن التراجع عن ذلك." })),
+        h("div", { class: "msg-stats" }, stat(preview.cycles, "دورة"), stat(preview.readings, "قراءة"), stat(preview.payments, "دفعة"), stat(preview.messages, "رسالة")),
+        h("p", { class: "muted small", text: `يبقى ${Fmt.num(preview.customers)} مشترك مع بياناتهم، وتصبح آخر قراءة لكل منهم قراءته الأولى، ويُصفَّر رصيد الجميع (إجمالي المستحقات الحالية ${Fmt.money(preview.debt)}). تبقى الأسعار والفئات والإعدادات وحسابات الموظفين، ويستمر ترقيم الدورات من آخر رقم.` }),
+        h("label", { class: "toggle" }, backup, h("span", { class: "toggle__track" }, h("span", { class: "toggle__thumb" })),
+          h("span", { class: "toggle__label", text: "تنزيل نسخة احتياطية Excel بكل البيانات قبل إعادة الضبط" })),
+        h("label", { class: "field" }, h("span", { class: "field__label" }, "للتأكيد، اكتب اسم الشركة: ", h("strong", { text: name })), nameIn),
+        err),
+      footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(false) } }), go],
+    });
+    m.open();
+  }
+
   #render() {
     const s = this.#app.store.state.settings;
     if (!s) { mount(this.#el, h("p", { text: "لم يتم تحميل الإعدادات" })); return; }
@@ -212,6 +262,7 @@ export class SettingsView {
       h("section", { class: "card" }, sectionTitle("الرسائل"), templates),
       h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle, this.#cycleNumber()),
       h("section", { class: "card" }, sectionTitle("ميزات إضافية"), features),
+      this.#resetCard(),
       h("div", { class: "sticky-save" }, save));
   }
 }

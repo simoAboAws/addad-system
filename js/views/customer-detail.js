@@ -194,7 +194,7 @@ export class CustomerDetail {
     const disc = this.#data?.disc ?? [];
     return h("div", { class: "stack" },
       row("رقم الهوية", c.national_id), row("الجوال", c.phone), row("رقم العداد", c.meter_no), row("العنوان", c.address),
-      row("ترتيب الجولة", c.route_order), row("القراءة الأولى", Fmt.num(c.initial_reading)),
+      row("ترتيب الجولة", c.route_order), row("رقم الطبلون", c.panel), row("القراءة الأولى", Fmt.num(c.initial_reading)),
       row("فئة السعر", `${Billing.tierName(c, this.#app.store.state.settings) ?? "السعر العام"} (${Fmt.num(Billing.priceFor(c, this.#app.store.state.settings ?? {}))} ₪ للكيلو)`),
       row("متوسط الاستهلاك", c.avg_consumption ? `${Fmt.num(Math.round(c.avg_consumption * 10) / 10)} كيلو` : null),
       row("تاريخ الإضافة", Fmt.date(c.created_at)), row("ملاحظات", c.notes),

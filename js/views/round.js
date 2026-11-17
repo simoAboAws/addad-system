@@ -3,11 +3,15 @@ import { h, icon, mount, uuid, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Billing } from "../core/billing.js";
 import { NumPad, Modal, Toast, toggle, emptyState, badge } from "../ui/components.js";
-import { openEditReading } from "./actions.js";
+import { openEditReading, panelsOf } from "./actions.js";
 import { smartFilter } from "./customers.js";
 
 // أكثر من هيك بدورة وحدة لزبون ما إله سجل = غالباً خطأ إدخال
 const HUGE_KWH = 1000;
+// تحديث بالخلفية أثناء الجولة: يبيّن قراءات الموظفين الثانيين أول بأول
+const LIVE_MS = 45000;
+const PANEL_KEY = "addad.round.panel";
+const savedPanel = () => { try { return localStorage.getItem(PANEL_KEY) ?? ""; } catch { return ""; } };
 
 export class RoundView {
   #app;
@@ -23,21 +27,39 @@ export class RoundView {
   #saveBtn;
   #onStore;
   #onlyUnread = true;
+  #panel = savedPanel();
+  #timer = null;
+  #shownRead = null;
+  #cycleId = null;
 
   constructor(app, params) {
     this.#app = app;
     this.#el = h("div", { class: "page round" });
     this.#pad = new NumPad({ onChange: () => this.#update(), onEnter: () => this.#save(), maxDecimals: 3 });
+    if (!panelsOf(app.store.state.customers).includes(this.#panel)) this.#panel = "";
     this.#buildOrder();
     if (params.id) {
-      const i = this.#order.findIndex((c) => c.id === params.id);
+      let i = this.#order.findIndex((c) => c.id === params.id);
+      // المشترك المطلوب من طبلون ثاني: بنروح على طبلونه
+      if (i < 0 && this.#panel) { this.#panel = app.store.customer(params.id)?.panel ?? ""; this.#buildOrder(); i = this.#order.findIndex((c) => c.id === params.id); }
       if (i >= 0) this.#index = i;
     } else {
       const i = this.#order.findIndex((c) => !c.read_this_cycle);
       this.#index = i >= 0 ? i : 0;
     }
-    this.#onStore = (e) => { if (e.detail.keys.includes("cycle") || e.detail.keys.includes("all")) this.#render(); };
+    this.#cycleId = app.store.state.cycle?.id ?? null;
+    this.#onStore = (e) => {
+      // التحديث بالخلفية بيبعت «cycle» كل مرة: بنعيد الرسم بس إذا الدورة نفسها تغيّرت (عشان ما ينمسح رقم عم ينكتب)
+      const cid = app.store.state.cycle?.id ?? null;
+      if (e.detail.keys.includes("all") || cid !== this.#cycleId) { this.#cycleId = cid; this.#render(); return; }
+      // موظف ثاني قرأ المشترك اللي قدّامك (وصل بالتحديث): بتنقلب الشاشة لـ «تمت القراءة بواسطة…» إذا ما بلّشت تكتب
+      const c = this.#c;
+      if (c && c.read_this_cycle && this.#shownRead === false && !this.#pad.value) this.#render();
+    };
     app.store.addEventListener("change", this.#onStore);
+    this.#timer = setInterval(() => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false && !document.querySelector(".modal")) app.store.refresh().catch(() => {});
+    }, LIVE_MS);
     this.#render();
   }
 
@@ -45,7 +67,7 @@ export class RoundView {
 
   #buildOrder() {
     this.#order = this.#app.store.state.customers
-      .filter((c) => c.status !== "archived")
+      .filter((c) => c.status !== "archived" && (!this.#panel || (c.panel ?? "") === this.#panel))
       .sort((a, b) => a.route_order - b.route_order || (a.account_no ?? Infinity) - (b.account_no ?? Infinity));
   }
 
@@ -74,7 +96,16 @@ export class RoundView {
 
     const progressFill = h("span", { class: "progress__fill" });
     progressFill.style.width = `${(done / total) * 100}%`;
+    const panels = panelsOf(store.state.customers);
+    const panelSel = panels.length > 0 && h("select", { class: "input input--sm round__panel", attrs: { "aria-label": "الطبلون" },
+      on: { change: (e) => this.#setPanel(e.target.value) } },
+      h("option", { value: "", text: "جميع الطبلونات", selected: !this.#panel }),
+      panels.map((p) => {
+        const list = store.state.customers.filter((x) => x.status !== "archived" && (x.panel ?? "") === p);
+        return h("option", { value: p, text: `طبلون ${p} (${list.filter((x) => x.read_this_cycle).length}/${list.length})`, selected: p === this.#panel });
+      }));
     const top = h("div", { class: "round__top" },
+      panelSel,
       h("div", { class: "round__progress" },
         h("div", { class: "round__progress-row" },
           h("strong", { text: `الدورة ${cycle.number} · ${Fmt.dayDate(cycle.scheduled_date)}` }),
@@ -87,6 +118,7 @@ export class RoundView {
     this.#warn = h("div", { class: "round__warn" });
 
     const already = c.read_this_cycle;
+    this.#shownRead = !!already;
     const prevDate = c.prev_read_at ? Fmt.dayDate(c.prev_read_at) : "القراءة الأولى";
     const card = h("section", { class: "round__card" },
       h("div", { class: "round__who" },
@@ -118,9 +150,21 @@ export class RoundView {
     this.#pad.set("");
   }
 
+  #setPanel(p) {
+    this.#panel = p;
+    try { localStorage.setItem(PANEL_KEY, p); } catch { /* */ }
+    this.#buildOrder();
+    const i = this.#order.findIndex((c) => !c.read_this_cycle);
+    this.#index = i >= 0 ? i : 0;
+    if (this.#order[this.#index]) history.replaceState(null, "", `#/round/${this.#order[this.#index].id}`);
+    this.#render();
+  }
+
   #readView(c) {
     return h("div", { class: "round__done" },
       icon("check", 40),
+      c.current_read_by && h("p", { class: "round__by" }, `تمت القراءة بواسطة ${c.current_read_by}`,
+        c.current_read_at && h("span", { class: "round__by-at", text: Fmt.dateTime(c.current_read_at) })),
       h("p", {}, "قراءة الدورة الحالية: ", h("strong", { text: Fmt.num(c.current_value) })),
       h("p", {}, "الفاتورة: ", h("strong", { text: Fmt.money(c.current_invoice) })),
       c.current_locked && h("p", { class: "muted", text: "أُرسلت الرسالة إلى المشترك، وأصبح التعديل متاحاً للمدير فقط." }));
@@ -201,6 +245,20 @@ export class RoundView {
       const ok = await Modal.confirm({ title: "تأكيد القراءة", text: `${odd} القراءة الحالية: ${Fmt.num(value)}، والمبلغ المستحق ${Fmt.money(b.final)}.`, confirmText: "تأكيد وحفظ" });
       if (!ok) return;
     }
+    // قبل الحفظ (مع إنترنت): يمكن موظف ثاني قرأ نفس المشترك هلأ
+    if (navigator.onLine !== false && !c._temp) {
+      const other = await this.#app.api.rpc("reading_status", { p_customer: c.id, p_cycle: store.state.cycle.id }).catch(() => null);
+      if (other?.read) {
+        await store.refreshCustomer(c.id).catch(() => {});
+        let info;
+        info = new Modal({ title: "تمت قراءة هذا المشترك", size: "sm",
+          body: h("p", { class: "muted", text: `قرأ ${other.by ?? "موظف آخر"} عداد «${c.name}» ${other.at ? `في ${Fmt.dateTime(other.at)}` : ""}، والقراءة المسجّلة ${Fmt.num(other.value)}. لم تُحفظ قراءة ثانية.${Number(other.value) !== value ? " إذا كانت القراءة المسجّلة خاطئة، يمكن للمدير تعديلها." : ""}` }),
+          footer: [h("button", { class: "btn btn--primary", type: "button", text: "حسناً", on: { click: () => info.close(true) } })] });
+        await info.open();
+        this.#render();
+        return;
+      }
+    }
     const id = uuid();
     await outbox.add({
       id, kind: "reading", fn: "submit_reading", customer_id: c.id, label: `قراءة ${c.name}`,
@@ -267,6 +325,7 @@ export class RoundView {
   }
 
   destroy() {
+    clearInterval(this.#timer);
     this.#pad.destroy();
     this.#app.store.removeEventListener("change", this.#onStore);
   }

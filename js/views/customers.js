@@ -2,8 +2,8 @@
 // بطاقات (جوال) أو جدول + لوحة تفاصيل (آيباد/كمبيوتر)
 import { h, icon, mount, clear, debounce, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { statusBadge, emptyState, complianceMark, balanceText } from "../ui/components.js";
-import { openCustomerForm, sendReminders } from "./actions.js";
+import { statusBadge, emptyState, complianceMark, balanceText, Modal, Toast, busy } from "../ui/components.js";
+import { openCustomerForm, sendReminders, panelsOf, panelInput } from "./actions.js";
 import { CustomerDetail } from "./customer-detail.js";
 import { Exporter } from "../core/exporter.js";
 import { Billing } from "../core/billing.js";
@@ -46,7 +46,7 @@ export function letterOf(name) {
 }
 
 // حالة الفلتر والترتيب بتضل محفوظة لما ترجع للقائمة
-const ui = { filter: "all", query: "", sort: "name" };
+const ui = { filter: "all", query: "", sort: "name", panel: "" };
 
 /** بحث ذكي: اسم / رقم حساب / جوال / عداد + أوامر: دين>100، دين<50، متأخر، مفصول، استثنائي، جديد */
 export function smartFilter(customers, rawQuery) {
@@ -81,6 +81,7 @@ export class CustomersView {
   #el;
   #list;
   #filterSel;
+  #panelSel;
   #detailHost;
   #detail = null;
   #observer = null;
@@ -112,10 +113,14 @@ export class CustomersView {
     sort.addEventListener("change", () => { ui.sort = sort.value; this.#refresh(); });
     // فلتر الحالة: قائمة منسدلة وحدة، الخيارات وأعدادها بتتحدّث مع البحث
     this.#filterSel = h("select", { class: "input input--sm toolbar__select", attrs: { "aria-label": "تصفية حسب الحالة" } });
+    // الطبلون: بيظهر بس إذا في طبلونات
+    this.#panelSel = h("select", { class: "input input--sm toolbar__select", attrs: { "aria-label": "الطبلون" } });
+    this.#panelSel.addEventListener("change", () => { ui.panel = this.#panelSel.value; this.#refresh(); });
     this.#filterSel.addEventListener("change", () => { ui.filter = this.#filterSel.value; this.#refresh(); });
     this.#countEl = h("span", { class: "muted results-count" });
     const actions = h("div", { class: "toolbar__actions" },
       store.isAdmin && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#bulkRemind() } }, icon("send", 16), h("span", { text: "تذكير SMS" })),
+      store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#assignPanels() } }, icon("list", 16), h("span", { text: "توزيع الطبلونات" })),
       store.can("export") && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#export() } }, icon("download", 16), h("span", { text: "تصدير" })),
       store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--primary", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "مشترك جديد" })));
 
@@ -125,7 +130,7 @@ export class CustomersView {
     const listPane = h("section", { class: "list-pane" },
       h("div", { class: "toolbar" },
         h("div", { class: "search" }, icon("search", 18), search),
-        h("div", { class: "toolbar__selects" }, this.#filterSel, sort),
+        h("div", { class: "toolbar__selects" }, this.#filterSel, sort, this.#panelSel),
         h("div", { class: "toolbar__row" }, this.#countEl, actions)),
       this.#list);
 
@@ -137,12 +142,22 @@ export class CustomersView {
 
   #refresh() {
     const all = this.#app.store.state.customers;
-    const base = ui.filter === "archived" ? all : all.filter((c) => c.status !== "archived");
+    // قائمة الطبلونات مع العدد
+    const panels = panelsOf(all);
+    if (ui.panel && !panels.includes(ui.panel)) ui.panel = "";
+    this.#panelSel.hidden = !panels.length;
+    mount(this.#panelSel, h("option", { value: "", text: "جميع الطبلونات" }),
+      panels.map((p) => h("option", { value: p, text: `طبلون ${p} (${all.filter((c) => c.status !== "archived" && c.panel === p).length})` })),
+      all.some((c) => c.status !== "archived" && !c.panel) && panels.length > 0 && h("option", { value: "__none", text: "بدون طبلون" }));
+    this.#panelSel.value = ui.panel;
+    this.#panelSel.classList.toggle("is-filtered", !!ui.panel);
+    const inPanel = (c) => !ui.panel || (ui.panel === "__none" ? !c.panel : c.panel === ui.panel);
+    const base = (ui.filter === "archived" ? all : all.filter((c) => c.status !== "archived")).filter(inPanel);
     const searched = smartFilter(base, ui.query);
     // خيارات الفلتر مع العدد، مثلاً «متأخر عن السداد (7)»
     if (!FILTERS.some((x) => x.id === ui.filter)) ui.filter = "all";
     const options = FILTERS.filter((f) => f.id !== "archived" || all.some((c) => c.status === "archived")).map((f) => {
-      const n = (f.id === "archived" ? smartFilter(all, ui.query) : searched).filter(f.test).length;
+      const n = (f.id === "archived" ? smartFilter(all.filter(inPanel), ui.query) : searched).filter(f.test).length;
       return h("option", { value: f.id, text: `${f.label} (${n})`, selected: ui.filter === f.id });
     });
     mount(this.#filterSel, options);
@@ -150,7 +165,7 @@ export class CustomersView {
     this.#filterSel.classList.toggle("is-filtered", ui.filter !== "all");
     const f = FILTERS.find((x) => x.id === ui.filter) ?? FILTERS[0];
     const sorter = SORTS.find((s) => s[0] === ui.sort)?.[2] ?? byName;
-    this.#results = (f.id === "archived" ? smartFilter(all, ui.query) : searched).filter(f.test).sort(sorter);
+    this.#results = (f.id === "archived" ? smartFilter(all.filter(inPanel), ui.query) : searched).filter(f.test).sort(sorter);
     this.#countEl.textContent = `${this.#results.length} مشترك`;
     this.#renderList();
     this.#detail?.update();
@@ -214,7 +229,9 @@ export class CustomersView {
         h("span", { class: "ccard__meta" },
           h("span", { text: `رقم الحساب ${Fmt.account(c)}` }),
           c.phone && h("span", { class: "ccard__sep", attrs: { "aria-hidden": "true" }, text: "·" }),
-          c.phone && h("span", { class: "ccard__phone", attrs: { dir: "ltr" }, text: c.phone })),
+          c.phone && h("span", { class: "ccard__phone", attrs: { dir: "ltr" }, text: c.phone }),
+          c.panel && h("span", { class: "ccard__sep", attrs: { "aria-hidden": "true" }, text: "·" }),
+          c.panel && h("span", { text: `طبلون ${c.panel}` })),
         h("span", { class: `ccard__reading ${read ? "is-read" : ""}` }, icon(read ? "checkCircle" : "clock", 14),
           h("span", { text: read ? `تمت القراءة: ${Fmt.num(c.current_value)} · الفاتورة ${Fmt.money(c.current_invoice)}` : "لم تتم القراءة" }))),
       h("div", { class: "ccard__side" }, balanceText(c.balance), statusBadge(c)));
@@ -237,6 +254,56 @@ export class CustomersView {
     const search = this.#el.querySelector(".search__input");
     if (search) search.value = "";
     this.#refresh();
+  }
+
+  /** توزيع مشتركين على طبلون دفعة واحدة: اسم الطبلون + اختيار الأسماء */
+  #assignPanels() {
+    const { store, api } = this.#app;
+    let m;
+    const chosen = new Set();
+    const panelBox = panelInput(store, ui.panel && ui.panel !== "__none" ? ui.panel : "", "panel");
+    const panelIn = panelBox.querySelector("input");
+    const search = h("input", { class: "input", attrs: { type: "search", placeholder: "بحث بالاسم أو رقم الحساب", "aria-label": "بحث" } });
+    const onlyFree = h("input", { attrs: { type: "checkbox" } });
+    const list = h("ul", { class: "panel-pick" });
+    const count = h("span", { class: "muted small" });
+    const all = store.state.customers.filter((c) => c.status !== "archived" && !c._temp).sort(byName);
+    const draw = () => {
+      const rows = smartFilter(all, search.value).filter((c) => !onlyFree.checked || !c.panel);
+      mount(list, rows.slice(0, 300).map((c) => {
+        const cb = h("input", { attrs: { type: "checkbox", "aria-label": c.name }, checked: chosen.has(c.id),
+          on: { change: (e) => { if (e.target.checked) chosen.add(c.id); else chosen.delete(c.id); count.textContent = `المحدد: ${chosen.size}`; } } });
+        return h("li", {}, h("label", { class: "panel-pick__row" }, cb,
+          h("span", { class: "panel-pick__name", text: `${c.name}` }), h("span", { class: "muted small", text: `#${Fmt.account(c)}${c.panel ? ` · طبلون ${c.panel}` : ""}` })));
+      }));
+      count.textContent = `المحدد: ${chosen.size}`;
+    };
+    search.addEventListener("input", draw);
+    onlyFree.addEventListener("change", draw);
+    const err = h("p", { class: "field__error" });
+    const save = h("button", { class: "btn btn--primary", type: "button", text: "حفظ" });
+    save.addEventListener("click", () => busy(save, async () => {
+      if (!chosen.size) { err.textContent = "يُرجى تحديد مشترك واحد على الأقل"; return; }
+      const panel = Fmt.digits(panelIn.value).trim();
+      try {
+        const r = await api.rpc("set_customers_panel", { p_ids: [...chosen], p_panel: panel });
+        await store.refresh();
+        m.close(true);
+        Toast.ok(panel ? `تم نقل ${r.updated} مشترك إلى طبلون ${panel}` : `تمت إزالة ${r.updated} مشترك من الطبلون`);
+      } catch (e) { err.textContent = e.network ? "يتطلب الحفظ اتصالاً بالإنترنت" : e.message; }
+    }));
+    draw();
+    m = new Modal({
+      title: "توزيع المشتركين على الطبلونات", size: "lg",
+      body: h("div", { class: "stack" },
+        h("label", { class: "field" }, h("span", { class: "field__label", text: "رقم الطبلون" }), panelBox,
+          h("span", { class: "field__hint", text: "اكتب رقم الطبلون (جديد أو موجود)، ثم حدّد مشتركيه. اتركه فارغاً لإزالة المحددين من طبلوناتهم." })),
+        search,
+        h("label", { class: "toggle" }, onlyFree, h("span", { class: "toggle__track" }, h("span", { class: "toggle__thumb" })), h("span", { class: "toggle__label", text: "المشتركون بدون طبلون فقط" })),
+        count, list, err),
+      footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close() } }), save],
+    });
+    m.open();
   }
 
   #showDetail(id) {

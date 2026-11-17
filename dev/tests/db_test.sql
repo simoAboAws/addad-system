@@ -92,7 +92,7 @@ select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000
 select name, body, parts from prepare_cycle_messages((select id from cycles where number=2));
 do $$ declare b text; begin
   select body into b from prepare_cycle_messages((select id from cycles where number=2)) where name='محمد';
-  assert b = E'دورة 2 | فاتورتك 27ش\nالقراءة الحالية 1432.5 (السابقة 1405.5)\nتحويل 0599373282 جوال باي/بال باي', b;
+  assert b = E'فاتورتك 27ش\nالقراءة الحالية 1432.5 (السابقة 1405.5)\nتحويل 0599373282 جوال باي/بال باي', b;
   select body into b from prepare_cycle_messages((select id from cycles where number=2)) where name='ليلى';
   assert b like '%دين سابق 10ش | المطلوب 35ش%', b;
 end $$;
@@ -209,6 +209,53 @@ exception when insufficient_privilege then null; end $$;
 reset role;
 do $$ begin update ledger set amount=0; raise exception 'ledger updatable by owner';
 exception when others then assert sqlerrm like '%ثابتة%', sqlerrm; end $$;
+-- المرحلة 12: الطبلونات، حالة القراءة، إعادة ضبط البيانات
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}',true);
+do $$ declare rd readings; st jsonb; begin
+  select * into rd from readings where company_id = '10000000-0000-0000-0000-000000000001' limit 1;
+  st := reading_status(rd.customer_id, rd.cycle_id);
+  assert (st ->> 'read')::boolean and (st ->> 'value')::numeric = rd.value and st ->> 'by' is not null, st::text;
+  -- الموظف بدون صلاحية العملاء ما بيوزّع طبلونات
+  begin perform set_customers_panel(array[rd.customer_id], '1'); raise exception 'panel without perm';
+  exception when others then assert sqlerrm like '%صلاحية%', sqlerrm; end;
+end $$;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}',true);
+do $$ declare rd readings; n int; begin
+  -- شركة ثانية: ما بتشوف ولا بتعدّل
+  select * into rd from readings where company_id = '10000000-0000-0000-0000-000000000001' limit 1;
+  assert rd.id is null, 'rls';
+end $$;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+do $$ declare ids uuid[]; r jsonb; pv jsonb; last_val numeric; cust uuid; maxno int; begin
+  select array_agg(id) into ids from (select id from customers order by account_no limit 2) x;
+  r := set_customers_panel(ids, ' 3 ');
+  assert (r ->> 'updated')::int = 2, r::text;
+  assert (select count(*) from customer_overview where panel = '3') = 2, 'panel in view';
+  r := save_customer((select to_jsonb(c) from customers c where id = ids[1]) || '{"panel": "4"}');
+  assert (select panel from customers where id = ids[1]) = '4', 'save_customer panel';
+  assert exists (select 1 from customer_overview where current_read_by is not null), 'current_read_by';
+  begin
+    pv := reset_preview();
+    assert (pv ->> 'readings')::int > 0, pv::text;
+    select max(number) into maxno from cycles;
+    select r2.customer_id, r2.value into cust, last_val from readings r2 join cycles cy on cy.id = r2.cycle_id
+      order by cy.number desc, r2.created_at desc limit 1;
+    begin perform reset_company_data('اسم غلط'); raise exception 'wrong name';
+    exception when others then assert sqlerrm like '%لا يطابق%', sqlerrm; end;
+    r := reset_company_data('أحمد عاشور للكهرباء');
+    assert (r ->> 'next_cycle')::int = maxno + 1, r::text;
+    assert not exists (select 1 from readings) and not exists (select 1 from ledger) and not exists (select 1 from payments)
+       and not exists (select 1 from cycles) and not exists (select 1 from messages), 'transactions gone';
+    assert (select initial_reading from customers where id = cust) = last_val, 'initial = last reading';
+    assert (select count(*) from customers) > 0 and (select panel from customers where id = ids[1]) = '4', 'customers kept';
+    assert not exists (select 1 from customer_overview where balance <> 0), 'balances zero';
+    assert (select cycle_base from company_settings) = maxno, 'cycle numbering continues';
+    raise exception 'undo_reset';
+  exception when others then assert sqlerrm = 'undo_reset', sqlerrm; end;
+  assert exists (select 1 from readings), 'reset undone';
+end $$;
+reset role;
 -- انتهاء الاشتراك = قراءة فقط
 update companies set expires_at = current_date - 1 where name like 'أحمد%';
 set local role authenticated;
