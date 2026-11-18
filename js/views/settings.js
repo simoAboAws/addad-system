@@ -136,18 +136,24 @@ export class SettingsView {
     let m;
     const nameIn = h("input", { class: "input", attrs: { type: "text", autocomplete: "off", "aria-label": "اسم الشركة للتأكيد" } });
     const backup = h("input", { attrs: { type: "checkbox" }, name: "backup", checked: true });
+    const opening = h("input", { attrs: { type: "checkbox" }, name: "opening", checked: true });
     const err = h("p", { class: "field__error" });
     const go = h("button", { class: "btn btn--danger", type: "button", disabled: true }, icon("refresh", 18), h("span", { text: "إعادة الضبط" }));
     nameIn.addEventListener("input", () => { go.disabled = nameIn.value.trim() !== name.trim(); err.textContent = ""; });
     go.addEventListener("click", () => busy(go, async () => {
       try {
         if (backup.checked) await Exporter.backup(this.#app);
-        const r = await api.rpc("reset_company_data", { p_confirm_name: nameIn.value.trim() });
+        const r = await api.rpc("reset_company_data", { p_confirm_name: nameIn.value.trim(), p_opening: opening.checked });
         await store.refresh();
         this.#app.custHistory?.prefetch({ force: true });
         m.close(true);
-        Toast.ok(`تمت إعادة ضبط البيانات. الدورة القادمة رقم ${r.next_cycle}.`);
-        this.#render();
+        if (r.opening_round) {
+          Toast.ok("تمت إعادة ضبط البيانات، وبدأت الجولة الافتتاحية.");
+          location.hash = "#/round";
+        } else {
+          Toast.ok(`تمت إعادة ضبط البيانات. الدورة القادمة رقم ${r.next_cycle}.`);
+          this.#render();
+        }
       } catch (e) { err.textContent = e.network ? "تتطلب إعادة الضبط اتصالاً بالإنترنت" : e.message; }
     }));
     const stat = (n, label) => h("div", { class: "msg-stat" }, h("strong", { text: Fmt.num(n) }), h("span", { text: label }));
@@ -160,6 +166,8 @@ export class SettingsView {
         h("p", { class: "muted small", text: `يبقى ${Fmt.num(preview.customers)} مشترك مع بياناتهم، وتصبح آخر قراءة لكل منهم قراءته الأولى، ويُصفَّر رصيد الجميع (إجمالي المستحقات الحالية ${Fmt.money(preview.debt)}). تبقى الأسعار والفئات والإعدادات وحسابات الموظفين، ويستمر ترقيم الدورات من آخر رقم.` }),
         h("label", { class: "toggle" }, backup, h("span", { class: "toggle__track" }, h("span", { class: "toggle__thumb" })),
           h("span", { class: "toggle__label", text: "تنزيل نسخة احتياطية Excel بكل البيانات قبل إعادة الضبط" })),
+        h("label", { class: "toggle" }, opening, h("span", { class: "toggle__track" }, h("span", { class: "toggle__thumb" })),
+          h("span", { class: "toggle__label", text: "بدء جولة قراءات افتتاحية: تسجيل الرقم الحقيقي على كل عداد قراءةَ بداية دون فاتورة" })),
         h("label", { class: "field" }, h("span", { class: "field__label" }, "للتأكيد، اكتب اسم الشركة: ", h("strong", { text: name })), nameIn),
         err),
       footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(false) } }), go],

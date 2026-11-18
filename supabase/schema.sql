@@ -114,6 +114,10 @@ create index if not exists price_tiers_company_idx on public.price_tiers(company
 alter table public.customers add column if not exists price_tier_id uuid references public.price_tiers(id) on delete set null;
 -- الطبلون: كل طبلون (رقم أو اسم) فيه مجموعة مشتركين، وجولة القراءة بتتصفّى حسبه
 alter table public.customers add column if not exists panel text not null default '';
+-- الجولة الافتتاحية (بعد إعادة الضبط): قراءات العدادات الحقيقية بتصير قراءات بداية بدون فواتير
+alter table public.company_settings add column if not exists opening_round boolean not null default false;
+alter table public.customers add column if not exists opening_read_at timestamptz;
+alter table public.customers add column if not exists opening_read_by uuid;
 -- رقم الدورة الأساسي (مثلاً 5 من كشف قديم): أول دورة بالتطبيق بتاخد الرقم + 1
 alter table public.company_settings add column if not exists cycle_base int not null default 0;
 -- رسالة الزبون بدون رقم الدورة (17/11): بتعتمد على القراءة السابقة والحالية بس
@@ -613,7 +617,8 @@ select
   cp.score                                             as compliance,
   -- مين قرأ عداد المشترك بالدورة الحالية ومتى (عشان ما يقراه موظف ثاني مرة ثانية)
   (select coalesce(nullif(pf.full_name, ''), pf.username) from profiles pf where pf.id = cr.entered_by) as current_read_by,
-  cr.created_at                                        as current_read_at
+  cr.created_at                                        as current_read_at,
+  (select coalesce(nullif(pf.full_name, ''), pf.username) from profiles pf where pf.id = c.opening_read_by) as opening_read_by_name
 from customers c
 join company_settings s on s.company_id = c.company_id
 left join cur on cur.company_id = c.company_id
@@ -1091,6 +1096,13 @@ language plpgsql stable security definer set search_path = public as $$
 declare cid uuid := my_company(); r readings;
 begin
   if cid is null or not (has_perm('readings') or is_company_admin(cid)) then perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden'); end if;
+  -- بدون دورة = الجولة الافتتاحية
+  if p_cycle is null then
+    return (select case when c.opening_read_at is null then jsonb_build_object('read', false)
+                        else jsonb_build_object('read', true, 'value', c.initial_reading, 'at', c.opening_read_at, 'mine', c.opening_read_by = auth.uid(),
+                               'by', (select coalesce(nullif(full_name, ''), username) from profiles where id = c.opening_read_by)) end
+            from customers c where c.id = p_customer and c.company_id = cid);
+  end if;
   select * into r from readings where customer_id = p_customer and cycle_id = p_cycle and company_id = cid;
   if r.id is null then return jsonb_build_object('read', false); end if;
   return jsonb_build_object('read', true, 'value', r.value, 'at', r.created_at, 'mine', r.entered_by = auth.uid(),
@@ -1128,7 +1140,8 @@ begin
     'debt', (select coalesce(sum(amount), 0) from ledger where company_id = cid));
 end $$;
 
-create or replace function public.reset_company_data(p_confirm_name text) returns jsonb
+drop function if exists public.reset_company_data(text);
+create or replace function public.reset_company_data(p_confirm_name text, p_opening boolean default false) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare cid uuid; co companies; last_no int; n_readings int; n_customers int;
 begin
@@ -1157,15 +1170,100 @@ begin
   delete from main_meter_readings where company_id = cid;
   delete from expenses where company_id = cid;
   delete from cycles where company_id = cid;
-  update company_settings set cycle_base = coalesce(last_no, 0) where company_id = cid;
+  update customers set opening_read_at = null, opening_read_by = null where company_id = cid;
+  update company_settings set cycle_base = coalesce(last_no, 0), opening_round = coalesce(p_opening, false) where company_id = cid;
   perform set_config('addad.reset_company', '', true);
   insert into audit_log(company_id, actor, action, entity, entity_id, after)
   values (cid, auth.uid(), 'reset', 'companies', cid::text,
-          jsonb_build_object('readings', n_readings, 'customers_updated', n_customers, 'last_cycle', last_no));
-  return jsonb_build_object('status', 'ok', 'readings', n_readings, 'next_cycle', coalesce(last_no, 0) + 1);
+          jsonb_build_object('readings', n_readings, 'customers_updated', n_customers, 'last_cycle', last_no, 'opening_round', coalesce(p_opening, false)));
+  return jsonb_build_object('status', 'ok', 'readings', n_readings, 'next_cycle', coalesce(last_no, 0) + 1, 'opening_round', coalesce(p_opening, false));
 end $$;
-revoke execute on function public.reset_preview(), public.reset_company_data(text) from public, anon;
-grant execute on function public.reset_preview(), public.reset_company_data(text) to authenticated;
+revoke execute on function public.reset_preview(), public.reset_company_data(text, boolean) from public, anon;
+grant execute on function public.reset_preview(), public.reset_company_data(text, boolean) to authenticated;
+
+-- قراءة افتتاحية من الجولة (موظف القراءات أو المدير، وبتشتغل من صندوق الصادر بدون نت):
+-- الرقم الحقيقي على العداد بيصير قراءة البداية بدون فاتورة. أول قراءة بتوصل هي المعتمدة،
+-- وإذا وصلت قراءة مختلفة من موظف ثاني ما بتنحفظ وبيوصل للمدير «تعارض».
+create or replace function public.submit_opening_reading(p_customer uuid, p_value numeric) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid := my_company(); c customers; who text;
+begin
+  if cid is null or not (has_perm('readings') or is_company_admin(cid)) then perform fail('ليس لديك صلاحية لهذه العملية', 'forbidden'); end if;
+  if not company_writable(cid) then perform fail('انتهى اشتراك الشركة، والنظام متاح للاطلاع فقط', 'expired'); end if;
+  if not (select opening_round from company_settings where company_id = cid) then perform fail('لا توجد جولة افتتاحية جارية', 'no_opening'); end if;
+  if p_value is null or p_value < 0 then perform fail('القراءة غير صحيحة', 'invalid'); end if;
+  select * into c from customers where id = p_customer and company_id = cid for update;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
+  if c.opening_read_at is not null then
+    if c.initial_reading = p_value then return jsonb_build_object('status', 'duplicate', 'value', c.initial_reading); end if;
+    select full_name into who from profiles where id = auth.uid();
+    perform notify(cid, 'conflict', 'تعارض في قراءة افتتاحية: ' || c.name,
+      format('القراءة المسجّلة %s، وأرسل %s القراءة %s. يُرجى مراجعة قراءة البداية وتعديلها عند الحاجة.', fmt_num(c.initial_reading), coalesce(who, 'موظف'), fmt_num(p_value)),
+      jsonb_build_object('customer_id', c.id, 'existing', c.initial_reading, 'incoming', p_value));
+    return jsonb_build_object('status', 'conflict', 'value', c.initial_reading);
+  end if;
+  update customers set initial_reading = p_value, opening_read_at = now(), opening_read_by = auth.uid() where id = c.id;
+  return jsonb_build_object('status', 'ok', 'value', p_value);
+end $$;
+
+-- تعديل قراءة البداية (المدير): مسموح بس إذا ما إله قراءات بالدورات، والسبب بسجل التدقيق
+create or replace function public.set_initial_reading(p_customer uuid, p_value numeric, p_reason text default '') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers; opening boolean;
+begin
+  cid := require_perm('admin');
+  if p_value is null or p_value < 0 then perform fail('القراءة غير صحيحة', 'invalid'); end if;
+  select * into c from customers where id = p_customer and company_id = cid for update;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
+  if exists (select 1 from readings where customer_id = c.id) then
+    perform fail('لا يمكن تعديل قراءة البداية بعد تسجيل قراءات للمشترك. يمكن تعديل القراءة نفسها من الجولة أو من صفحة المشترك.', 'has_readings');
+  end if;
+  select opening_round into opening from company_settings where company_id = cid;
+  update customers set initial_reading = p_value,
+    opening_read_at = case when opening then now() else opening_read_at end,
+    opening_read_by = case when opening then auth.uid() else opening_read_by end
+  where id = c.id;
+  insert into audit_log(company_id, actor, action, entity, entity_id, before, after)
+  values (cid, auth.uid(), 'initial_reading', 'customers', c.id::text,
+          jsonb_build_object('initial_reading', c.initial_reading),
+          jsonb_build_object('initial_reading', p_value, 'reason', coalesce(trim(p_reason), '')));
+  return jsonb_build_object('status', 'ok', 'value', p_value);
+end $$;
+
+-- إنهاء الجولة الافتتاحية (المدير): بعدها بيقدر يبدأ الدورة الأولى
+create or replace function public.finish_opening_round() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; n_read int; n_total int;
+begin
+  cid := require_perm('admin');
+  select count(*) filter (where opening_read_at is not null), count(*) into n_read, n_total
+  from customers where company_id = cid and status <> 'archived';
+  update company_settings set opening_round = false where company_id = cid;
+  insert into audit_log(company_id, actor, action, entity, entity_id, after)
+  values (cid, auth.uid(), 'finish_opening', 'companies', cid::text, jsonb_build_object('read', n_read, 'total', n_total));
+  return jsonb_build_object('status', 'ok', 'read', n_read, 'total', n_total);
+end $$;
+
+-- دين سابق على المشترك (المدير): قيد «رصيد افتتاحي» بالدفتر. التصحيح بقيد بالسالب (الدفتر ثابت)
+create or replace function public.add_opening_balance(p_customer uuid, p_amount numeric, p_note text default '') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers; l ledger;
+begin
+  cid := require_perm('admin');
+  if p_amount is null or p_amount = 0 or abs(p_amount) > 1000000 then perform fail('المبلغ غير صحيح', 'invalid'); end if;
+  select * into c from customers where id = p_customer and company_id = cid;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
+  insert into ledger(company_id, customer_id, kind, amount, note, created_by)
+  values (cid, c.id, 'opening_balance', round(p_amount, 2),
+          coalesce(nullif(trim(p_note), ''), case when p_amount > 0 then 'دين سابق' else 'تصحيح دين سابق' end), auth.uid())
+  returning * into l;
+  return jsonb_build_object('status', 'ok', 'entry', to_jsonb(l), 'balance', customer_balance(c.id));
+end $$;
+
+revoke execute on function public.submit_opening_reading(uuid, numeric), public.set_initial_reading(uuid, numeric, text),
+  public.finish_opening_round(), public.add_opening_balance(uuid, numeric, text) from public, anon;
+grant execute on function public.submit_opening_reading(uuid, numeric), public.set_initial_reading(uuid, numeric, text),
+  public.finish_opening_round(), public.add_opening_balance(uuid, numeric, text) to authenticated;
 
 -- حذف شركة نهائياً (مطوّر المنصة): معاينة، نسخة احتياطية كاملة قبل الحذف، والحذف نفسه
 create or replace function public.company_purge_preview(p_company uuid) returns jsonb
@@ -1255,6 +1353,7 @@ declare cid uuid; s company_settings; d date; n int; cy cycles;
 begin
   cid := require_perm('admin');
   select * into s from company_settings where company_id = cid;
+  if s.opening_round then perform fail('يُرجى إنهاء الجولة الافتتاحية أولاً، ثم بدء الدورة', 'opening_round'); end if;
   d := coalesce(p_date, current_date + ((s.reading_weekday - extract(dow from current_date)::int + 7) % 7));
   select greatest(coalesce(max(number), 0), s.cycle_base) + 1 into n from cycles where company_id = cid;
   update cycles set status = 'closed', closed_at = now() where company_id = cid and status <> 'closed';

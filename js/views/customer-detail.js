@@ -2,7 +2,7 @@
 import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge, errorState, busy } from "../ui/components.js";
-import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer } from "./actions.js";
+import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer, openInitialReading, openOpeningBalance } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
 import { Billing } from "../core/billing.js";
 import { isCreate } from "../core/effects.js";
@@ -115,11 +115,13 @@ export class CustomerDetail {
 
     const actions = h("div", { class: "detail__actions" },
       canPay && h("button", { class: "btn btn--primary", on: { click: () => openPaymentModal(this.#app, c) } }, icon("wallet", 18), h("span", { text: "تسجيل دفعة" })),
-      store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: c.read_this_cycle ? "عرض القراءة" : "إدخال قراءة" })),
+      store.can("readings") && c.status !== "archived" && h("a", { class: "btn btn--ghost", href: `#/round/${c.id}` }, icon("gauge", 18), h("span", { text: store.state.settings?.opening_round ? (c.opening_read_at ? "عرض القراءة الافتتاحية" : "القراءة الافتتاحية") : c.read_this_cycle ? "عرض القراءة" : "إدخال قراءة" })),
       h("button", { class: "btn btn--ghost", on: { click: () => this.#statement() } }, icon("share", 18), h("span", { text: "كشف حساب PDF" })),
       c.phone && h("a", { class: "btn btn--ghost", href: `tel:${c.phone}` }, icon("phone", 18), h("span", { text: "اتصال" })),
       store.isAdmin && !c._temp && c.balance > 0 && c.phone && h("button", { class: "btn btn--ghost", on: { click: () => sendReminders(this.#app, [c]) } }, icon("send", 18), h("span", { text: "تذكير بالسداد" })),
       store.can("customers") && store.writable && h("button", { class: "btn btn--ghost", on: { click: () => openCustomerForm(this.#app, c) } }, icon("edit", 18), h("span", { text: "تعديل" })),
+      store.isAdmin && store.writable && !c._temp && h("button", { class: "btn btn--ghost", on: { click: () => openOpeningBalance(this.#app, c).then((ok) => ok && this.#load()) } }, icon("receipt", 18), h("span", { text: "إضافة دين سابق" })),
+      store.isAdmin && store.writable && !c._temp && c.last_value == null && h("button", { class: "btn btn--ghost", on: { click: () => openInitialReading(this.#app, c).then((ok) => ok && this.#load()) } }, icon("gauge", 18), h("span", { text: "تعديل قراءة البداية" })),
       store.isAdmin && store.writable && !c._temp && c.status !== "archived" && h("button", { class: `btn ${c.status === "disconnected" ? "btn--ok" : "btn--danger-ghost"}`, on: { click: () => toggleConnection(this.#app, c).then(() => this.#load()) } },
         icon("power", 18), h("span", { text: c.status === "disconnected" ? "إعادة توصيل" : "فصل" })),
       store.isAdmin && store.writable && !c._temp && h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#archive(c) } }, h("span", { text: c.status === "archived" ? "إلغاء الأرشفة" : "أرشفة" })),

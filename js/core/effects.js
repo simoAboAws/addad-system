@@ -49,6 +49,12 @@ export function applyEffect(store, item) {
     store.patchCustomer(c.id, { balance: bal, paid_since_invoice: Number(c.paid_since_invoice ?? 0) + amt, pay_status: bal <= 0 ? "paid" : "partial" });
     return true;
   }
+  if (item.fn === "submit_opening_reading") {
+    if (c.opening_read_at) return false;
+    const v = Number(a.p_value);
+    store.patchCustomer(c.id, { initial_reading: v, prev_value: v, opening_read_at: item.created_at ?? new Date().toISOString(), opening_read_by_name: item.by ?? null });
+    return true;
+  }
   if (item.fn === "edit_reading") {
     store.patchCustomer(c.id, { current_value: Number(a.p_value) });
     return true;

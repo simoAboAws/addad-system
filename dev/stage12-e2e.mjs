@@ -114,6 +114,8 @@ await p.waitForSelector(".modal.is-open .msg-stats");
 const go = '.modal.is-open .modal__foot .btn--danger';
 check(await p.isDisabled(go), "زر إعادة الضبط معطّل قبل كتابة الاسم");
 await p.fill('.modal.is-open input[aria-label="اسم الشركة للتأكيد"]', COMPANY);
+// إعادة ضبط عادية بدون جولة افتتاحية (الجولة بتنفحص بـ stage13-e2e)
+await p.click('.modal.is-open .toggle:has(input[name="opening"])');
 await p.screenshot({ path: `${OUT}stage12-6-reset.png` });
 const [dl] = await Promise.all([p.waitForEvent("download", { timeout: 20000 }).catch(() => null), p.click(go)]);
 check(!!dl, "نسخة احتياطية انتنزلت قبل إعادة الضبط");

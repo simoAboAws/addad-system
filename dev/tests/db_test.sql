@@ -105,7 +105,7 @@ select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000
 do $$ begin
   perform edit_reading((select r.id from readings r join customers c on c.id=r.customer_id where c.name='ليلى'), 21, 'x');
   raise exception 'locked not enforced';
-exception when others then assert sqlerrm like '%للمدير فقط%', sqlerrm; end $$;
+exception when others then assert sqlerrm like '%صلاحية%' or sqlerrm like '%للمدير فقط%', sqlerrm; end $$;
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
 select record_payment(gen_random_uuid(), (select id from customers where name='ليلى'), 20, 'jawwal_pay', '', '', true)->>'balance' as layla_balance;
 select name, balance, pay_status, late_days, compliance from customer_overview order by account_no;
@@ -255,6 +255,64 @@ do $$ declare ids uuid[]; r jsonb; pv jsonb; last_val numeric; cust uuid; maxno 
   exception when others then assert sqlerrm = 'undo_reset', sqlerrm; end;
   assert exists (select 1 from readings), 'reset undone';
 end $$;
+reset role;
+-- المرحلة 13: الجولة الافتتاحية، قراءة البداية، الدين السابق
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+do $$ declare a uuid; b uuid; r jsonb; n_notif int; begin
+  select id into a from customers order by account_no limit 1;
+  select id into b from customers order by account_no offset 1 limit 1;
+  -- قبل الضبط: ما في جولة، وقراءة البداية ممنوعة لمشترك إله قراءات
+  begin perform submit_opening_reading(a, 5); raise exception 'opening without round';
+  exception when others then assert sqlerrm like '%جولة افتتاحية%', sqlerrm; end;
+  begin
+    r := reset_company_data('أحمد عاشور للكهرباء', true);
+    assert (r ->> 'opening_round')::boolean and (select opening_round from company_settings), r::text;
+    begin perform open_cycle(); raise exception 'cycle during opening';
+    exception when others then assert sqlerrm like '%الجولة الافتتاحية%', sqlerrm; end;
+    -- الموظف بيسجّل قراءة حقيقية
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}',true);
+    assert not (reading_status(a, null) ->> 'read')::boolean, 'opening unread';
+    r := submit_opening_reading(a, 777.125);
+    assert r ->> 'status' = 'ok', r::text;
+    assert (select initial_reading from customers where id = a) = 777.125, 'initial set';
+    assert (select prev_value from customer_overview where id = a) = 777.125, 'prev = opening';
+    assert (reading_status(a, null) ->> 'by') = 'سامي', reading_status(a, null)::text;
+    -- نفس الرقم = تكرار، رقم مختلف = تعارض للمدير وما بينحفظ
+    assert submit_opening_reading(a, 777.125) ->> 'status' = 'duplicate', 'dup';
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+    select count(*) into n_notif from notifications where kind = 'conflict';
+    assert submit_opening_reading(a, 800) ->> 'status' = 'conflict', 'conflict';
+    assert (select initial_reading from customers where id = a) = 777.125, 'first wins';
+    assert (select count(*) from notifications where kind = 'conflict') = n_notif + 1, 'conflict notified';
+    -- المدير بيعدّل قراءة البداية
+    r := set_initial_reading(a, 790, 'تصحيح بعد المراجعة');
+    assert (select initial_reading from customers where id = a) = 790, 'admin set';
+    assert exists (select 1 from audit_log where action = 'initial_reading' and after ->> 'reason' = 'تصحيح بعد المراجعة'), 'audit reason';
+    -- الدين السابق + تصحيحه
+    r := add_opening_balance(b, 120, '');
+    assert (r ->> 'balance')::numeric = 120 and r -> 'entry' ->> 'note' = 'دين سابق', r::text;
+    r := add_opening_balance(b, -20, 'تصحيح');
+    assert (select balance from customer_overview where id = b) = 100, 'balance after correction';
+    begin perform add_opening_balance(b, 0); raise exception 'zero';
+    exception when others then assert sqlerrm like '%المبلغ%', sqlerrm; end;
+    r := finish_opening_round();
+    assert (r ->> 'read')::int = 1 and not (select opening_round from company_settings), r::text;
+    r := open_cycle();
+    assert r ->> 'status' = 'ok', r::text;
+    -- بعد أول قراءة بالدورة: قراءة البداية مقفولة
+    perform submit_reading(gen_random_uuid(), a, (r -> 'cycle' ->> 'id')::uuid, 800);
+    assert (select final_amount from readings where customer_id = a) > 0, 'billed from opening';
+    begin perform set_initial_reading(a, 1); raise exception 'locked';
+    exception when others then assert sqlerrm like '%بعد تسجيل قراءات%', sqlerrm; end;
+    raise exception 'undo_opening';
+  exception when others then assert sqlerrm = 'undo_opening', sqlerrm; end;
+end $$;
+-- الموظف ما بيقدر يدخّل دين
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}',true);
+do $$ begin perform add_opening_balance((select id from customers limit 1), 50); raise exception 'staff debt';
+exception when others then assert sqlerrm like '%صلاحية%' or sqlerrm like '%للمدير فقط%', sqlerrm; end $$;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
 reset role;
 -- انتهاء الاشتراك = قراءة فقط
 update companies set expires_at = current_date - 1 where name like 'أحمد%';

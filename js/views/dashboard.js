@@ -2,7 +2,7 @@
 import { h, icon, svgEl, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Modal, Toast, field, input, busy, METHODS, emptyState, sectionTitle, spinner } from "../ui/components.js";
-import { openPaymentModal, sendReminders } from "./actions.js";
+import { openPaymentModal, sendReminders, finishOpening } from "./actions.js";
 
 export class DashboardView {
   #app;
@@ -75,6 +75,7 @@ export class DashboardView {
   #cycleBar(st) {
     const cy = st.cycle;
     const { store } = this.#app;
+    if (store.state.settings?.opening_round) return this.#openingBar();
     if (!cy) {
       return h("section", { class: "cycle-bar cycle-bar--empty" },
         h("div", {}, h("h2", { text: "مرحباً بك في عدّاد" }), h("p", { text: "ابدأ بإضافة المشتركين، ثم افتح أول دورة قراءات." })),
@@ -98,6 +99,26 @@ export class DashboardView {
         this.#progress("الرسائل المرسلة", `${st.messages_sent}`, st.readings_done ? Math.round((st.messages_sent / st.readings_done) * 100) : 0),
         this.#progress("التحصيل", st.collected_cycle === null ? "—" : `${collectedPct}%`, collectedPct)),
       st.offline && h("p", { class: "cycle-bar__note", text: "غير متصل: الأرقام المعروضة من آخر مزامنة" }));
+  }
+
+  /** الجولة الافتتاحية بعد إعادة الضبط: التقدّم + متابعة + إنهاء */
+  #openingBar() {
+    const { store } = this.#app;
+    const list = store.state.customers.filter((c) => c.status !== "archived");
+    const done = list.filter((c) => c.opening_read_at).length;
+    const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+    return h("section", { class: "cycle-bar" },
+      h("div", { class: "cycle-bar__head" },
+        h("div", {},
+          h("span", { class: "cycle-bar__kicker", text: "بعد إعادة الضبط" }),
+          h("h2", { class: "cycle-bar__title", text: "الجولة الافتتاحية: تسجيل القراءات الحقيقية للعدادات" })),
+        h("div", { class: "cycle-bar__actions" },
+          h("a", { class: "btn btn--amber", href: "#/round" }, icon("gauge", 18), h("span", { text: "متابعة الجولة" })),
+          store.writable && h("button", { class: "btn btn--ghost-light", on: { click: () => finishOpening(this.#app).then((ok) => ok && this.#load()) } },
+            icon("check", 18), h("span", { text: "إنهاء الجولة الافتتاحية" })))),
+      h("div", { class: "cycle-bar__stats" },
+        this.#progress("القراءات الافتتاحية", `${done}/${list.length}`, pct)),
+      h("p", { class: "cycle-bar__note", text: "تُسجَّل القراءة قراءةَ بداية دون فاتورة. أدخِل الديون السابقة من صفحة كل مشترك، ثم أنهِ الجولة وابدأ الدورة الأولى." }));
   }
 
   /** يوم القراءة: يوم الدورة المحدد، أو يوم القراءة المعتاد بالإعدادات */

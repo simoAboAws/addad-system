@@ -306,3 +306,92 @@ export async function sendReminders(app, customers) {
     Toast.error(e.message);
   }
 }
+
+// ---------- الجولة الافتتاحية وقراءة البداية والدين السابق (المدير) ----------
+const needOnline = (e, what) => (e.network ? `يتطلب ${what} اتصالاً بالإنترنت` : e.message);
+
+/** تعديل قراءة البداية: مسموح ما دام المشترك ما إله قراءات بالدورات */
+export async function openInitialReading(app, customer) {
+  const { store, api } = app;
+  if (!store.isAdmin) return Toast.error("تعديل قراءة البداية متاح للمدير فقط");
+  if (!store.writable) return Toast.error("انتهى الاشتراك، والنظام متاح للاطلاع فقط");
+  const val = input({ name: "value", value: Fmt.plain(customer.initial_reading ?? 0), inputmode: "decimal", dir: "ltr" });
+  const reason = h("textarea", { class: "input", name: "reason", attrs: { rows: 2, placeholder: "مثال: القراءة الحقيقية على العداد" } });
+  const err = h("p", { class: "field__error" });
+  let modal;
+  const save = h("button", { class: "btn btn--primary", text: "حفظ", type: "button" });
+  save.addEventListener("click", () => busy(save, async () => {
+    const v = Number(Fmt.digits(val.value));
+    if (!val.value.trim() || !Number.isFinite(v) || v < 0) { err.textContent = "القراءة غير صحيحة"; return; }
+    try {
+      await api.rpc("set_initial_reading", { p_customer: customer.id, p_value: v, p_reason: reason.value.trim() });
+      await store.refreshCustomer(customer.id).catch(() => {});
+      modal.close(true);
+      Toast.ok(`تم حفظ قراءة البداية: ${Fmt.num(v)}`);
+    } catch (e) { err.textContent = needOnline(e, "الحفظ"); }
+  }));
+  modal = new Modal({
+    title: "تعديل قراءة البداية",
+    body: h("div", { class: "stack" },
+      h("p", { class: "muted", text: `${customer.name} · قراءة البداية الحالية ${Fmt.num(customer.initial_reading)}. تُحتسب أول فاتورة ابتداءً من هذه القراءة.` }),
+      field("القراءة الحقيقية على العداد", val), field("السبب", reason, { hint: "يُحفظ في سجل التدقيق" }), err),
+    footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => modal.close() } }), save],
+  });
+  return modal.open();
+}
+
+/** إنهاء الجولة الافتتاحية: بعدها يبدأ المدير الدورة الأولى */
+export async function finishOpening(app) {
+  const { store, api, outbox } = app;
+  if (outbox.items.some((i) => i.fn === "submit_opening_reading")) {
+    return Toast.error("توجد قراءات افتتاحية بانتظار المزامنة على هذا الجهاز. يُرجى إتمام المزامنة أولاً.");
+  }
+  const list = store.state.customers.filter((c) => c.status !== "archived" && !c._temp);
+  const left = list.filter((c) => !c.opening_read_at).length;
+  const ok = await Modal.confirm({
+    title: "إنهاء الجولة الافتتاحية", confirmText: "إنهاء الجولة",
+    text: left
+      ? `لم تُسجَّل القراءة الافتتاحية لـ ${left} من أصل ${list.length} مشترك، وستبقى قراءة البداية المسجّلة لهم سابقاً. يمكن تعديلها لاحقاً من صفحة المشترك قبل أول قراءة.`
+      : `سُجّلت القراءات الافتتاحية لجميع المشتركين (${list.length}). بعد الإنهاء يمكن بدء الدورة الأولى.`,
+  });
+  if (!ok) return false;
+  try {
+    await api.rpc("finish_opening_round");
+    await store.refresh();
+    Toast.ok("انتهت الجولة الافتتاحية. يمكن الآن بدء الدورة الأولى من الصفحة الرئيسية.");
+    return true;
+  } catch (e) { Toast.error(needOnline(e, "إنهاء الجولة")); return false; }
+}
+
+/** دين سابق على المشترك (قيد «رصيد افتتاحي»)، أو تصحيحه بقيد بالسالب */
+export async function openOpeningBalance(app, customer) {
+  const { store, api } = app;
+  if (!store.isAdmin) return Toast.error("إدخال الدين السابق متاح للمدير فقط");
+  if (!store.writable) return Toast.error("انتهى الاشتراك، والنظام متاح للاطلاع فقط");
+  const amount = input({ name: "amount", inputmode: "decimal", dir: "ltr", placeholder: "0" });
+  const kind = select("kind", [["debt", "دين سابق على المشترك"], ["fix", "تصحيح (خصم من الدين)"]], "debt");
+  const note = input({ name: "note", placeholder: "مثال: دين قبل استخدام التطبيق" });
+  const err = h("p", { class: "field__error" });
+  let modal;
+  const save = h("button", { class: "btn btn--primary", text: "حفظ", type: "button" });
+  save.addEventListener("click", () => busy(save, async () => {
+    const v = Number(Fmt.digits(amount.value));
+    if (!amount.value.trim() || !Number.isFinite(v) || v <= 0) { err.textContent = "يُرجى إدخال مبلغ صحيح"; return; }
+    const signed = kind.value === "fix" ? -v : v;
+    try {
+      const r = await api.rpc("add_opening_balance", { p_customer: customer.id, p_amount: signed, p_note: note.value.trim() });
+      await store.refreshCustomer(customer.id).catch(() => {});
+      modal.close(true);
+      Toast.ok(`تم الحفظ. رصيد ${customer.name}: ${Fmt.money(r.balance)}`);
+    } catch (e) { err.textContent = needOnline(e, "الحفظ"); }
+  }));
+  modal = new Modal({
+    title: "إضافة دين سابق",
+    body: h("div", { class: "stack" },
+      h("p", { class: "muted", text: `${customer.name} · الرصيد الحالي ${Fmt.money(customer.balance)}` }),
+      field("النوع", kind), field("المبلغ (₪)", amount), field("ملاحظة", note, { hint: "تظهر في كشف حساب المشترك" }),
+      h("p", { class: "muted small", text: "قيود الدفتر لا تُحذف. لتصحيح مبلغ أُدخل بالخطأ، اختر «تصحيح» بنفس المبلغ." }), err),
+    footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => modal.close() } }), save],
+  });
+  return modal.open();
+}
