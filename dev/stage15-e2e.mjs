@@ -36,7 +36,7 @@ const staffTok = await token(staff, "staff12345");
 await rpc(bossTok, "update_settings", { p: { price_general: 1 } });
 const ids = {};
 for (const [i, name] of ["أبو سامر الفرا", "إبراهيم مصطفى النجار", "خالد عيسى"].entries()) {
-  ids[name] = (await rpc(bossTok, "save_customer", { p: { name, phone: `05990000${i}1`, initial_reading: 100, route_order: i + 1, opening_balance: i === 2 ? 0 : 40 } })).data.customer.id;
+  ids[name] = (await rpc(bossTok, "save_customer", { p: { name, phone: `05990000${i}1`, initial_reading: 100, route_order: i + 1, opening_balance: i === 2 ? 0 : 40, charge_fee: i !== 2 } })).data.customer.id;
 }
 
 // ---------- 1) قراءة متأخرة: انسجّلت بدون نت للدورة 1 ووصلت بعد بدء الدورة 2 ----------
