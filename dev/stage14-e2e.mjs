@@ -105,16 +105,18 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { 
   await p.fill('.modal input[name="amount"]', "1,000");
   await p.click(".modal >> text=تسجيل الدفعة");
   await p.waitForSelector("text=تأكيد مبلغ الدفعة");
-  const txt = await p.locator(".modal.is-open").last().innerText();
-  check(/1,000/.test(txt) && /740/.test(txt), "نافذة التأكيد بتعرض 1,000 والفرق 740");
+  const confirmBox = p.locator('.modal.is-open:has-text("تأكيد مبلغ الدفعة")');
+  const txt = await confirmBox.innerText();
+  // الرصيد 310 = 260 دين سابق + 50 رسوم اشتراك جديد
+  check(/1,000/.test(txt) && /310/.test(txt) && /690/.test(txt), "نافذة التأكيد بتعرض 1,000 والمستحق 310 والفرق 690");
   await p.screenshot({ path: `${OUT}stage14-pay-confirm.png` });
-  await p.locator(".modal.is-open").last().locator(".btn--ghost").click(); // تراجع
+  await confirmBox.locator(".modal__foot .btn--ghost").click(); // تراجع
   await p.waitForTimeout(300);
   check(await p.locator('.modal.is-open input[name="amount"]').count() === 1, "التراجع بيرجّع لنافذة الدفعة بدون تسجيل");
   await p.fill('.modal input[name="amount"]', "1,000");
   await p.click(".modal >> text=تسجيل الدفعة");
   await p.waitForSelector("text=تأكيد مبلغ الدفعة");
-  await p.locator(".modal.is-open").last().locator(".modal__foot .btn:not(.btn--ghost)").click();
+  await p.locator('.modal.is-open:has-text("تأكيد مبلغ الدفعة") .modal__foot .btn--primary').click();
   await p.waitForTimeout(2500);
   const pays = await call(`/rest/v1/payments?customer_id=eq.${payC}&select=amount`, bossA, null, "GET");
   check(pays.data?.length === 1 && Number(pays.data[0].amount) === 1000, `انحفظت دفعة 1000 ₪ (${JSON.stringify(pays.data)})`);

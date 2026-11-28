@@ -34,6 +34,7 @@ for i in $(seq 1 60); do
   sleep 1
 done
 sleep 3 # الـ Edge Functions (Deno)
+for i in $(seq 1 30); do curl -s -o /dev/null -X OPTIONS http://localhost:54321/functions/v1/admin-users && break; sleep 1; done
 TOK=$(curl -sf -X POST "http://localhost:54321/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_mock" -H "content-type: application/json" \
   -d '{"email":"admin@addad.local","password":"devpass123"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).access_token')
 curl -sf -X POST http://localhost:54321/functions/v1/admin-users -H "apikey: sb_publishable_mock" -H "authorization: Bearer $TOK" -H "content-type: application/json" \
