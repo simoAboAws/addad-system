@@ -175,7 +175,7 @@ do $$ declare r1 jsonb; r2 jsonb; nid uuid := 'c0000000-0000-0000-0000-000000000
   assert (select count(*) from customers where id = nid) = 1, 'no duplicate customer';
   assert (select count(*) from ledger where customer_id = nid and kind = 'new_sub_fee') = 1, 'fee once';
   assert (select initial_reading from customers where id = nid) = 1415.5, 'reading kept as is';
-  assert customer_balance(nid) = 55, 'fee 50 + opening 5';
+  assert (select coalesce(sum(amount), 0) from ledger where customer_id = nid) = 55, 'fee 50 + opening 5';
 end $$;
 -- استيراد من Excel (المرحلة 7): كل صف لحاله، رقم الحساب الموجود بيتخطّى، مفصول، رصيد افتتاحي، بدون رسوم
 do $$ declare r jsonb; rows jsonb; begin
@@ -190,7 +190,7 @@ do $$ declare r jsonb; rows jsonb; begin
   assert rows -> 2 ->> 'status' = 'error' and rows -> 2 ->> 'error' like '%9 أرقام%', rows::text;
   assert (rows -> 3 ->> 'account_no')::int = 10, 'next account after max';
   assert (select initial_reading from customers where account_no = 7) = 287.803, '3 decimals kept';
-  assert customer_balance((select id from customers where account_no = 7)) = 25, 'opening, no fee';
+  assert (select coalesce(sum(amount), 0) from ledger where customer_id = (select id from customers where account_no = 7)) = 25, 'opening, no fee';
   assert (select status from customers where account_no = 9) = 'disconnected', 'disconnected';
   assert (select count(*) from disconnections d join customers c on c.id = d.customer_id where c.account_no = 9) = 1, 'disc log';
   -- نفس الملف مرة ثانية: ما في تكرار
