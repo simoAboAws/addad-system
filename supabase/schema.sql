@@ -691,15 +691,23 @@ begin
   if cust.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
   select * into cy from cycles where id = p_cycle and company_id = cid;
   if cy.id is null then perform fail('الدورة غير موجودة', 'not_found'); end if;
-  if cy.status = 'closed' or cy.number <> (select max(number) from cycles where company_id = cid) then
-    perform fail('هذه الدورة مغلقة', 'cycle_closed');
-  end if;
   if p_value is null or p_value < 0 then perform fail('القراءة غير صحيحة', 'invalid'); end if;
 
-  -- تكرار من نفس الجهاز
+  -- تكرار من نفس الجهاز (قبل فحص الدورة: إعادة إرسال قراءة انحفظت قبل إغلاق الدورة = تكرار مش خطأ)
   select * into existing from readings where client_uuid = p_client_uuid;
   if existing.id is not null then
     return jsonb_build_object('status', 'duplicate', 'reading', to_jsonb(existing));
+  end if;
+
+  -- قراءة متأخرة (انسجّلت بدون نت، ووصلت بعد بدء دورة جديدة): ما بتنحفظ بدورة مغلقة،
+  -- بس كمان ما بتضيع: بتوصل للمدير كإشعار بكل تفاصيلها، والجهاز بيعرف إنها انحالت (تحديث 013)
+  if cy.status = 'closed' or cy.number <> (select max(number) from cycles where company_id = cid) then
+    select full_name into who from profiles where id = auth.uid();
+    perform notify(cid, 'conflict', 'قراءة متأخرة لم تُسجَّل: ' || cust.name,
+      format('أرسل %s القراءة %s للدورة %s بعد بدء دورة جديدة، فلم تُسجَّل. يُرجى إدخالها في الدورة الحالية عند الحاجة.',
+             coalesce(who, 'موظف'), fmt_num(p_value), cy.number),
+      jsonb_build_object('customer_id', p_customer, 'cycle', cy.number, 'incoming', p_value));
+    return jsonb_build_object('status', 'late', 'cycle', cy.number);
   end if;
 
   -- في قراءة ثانية لنفس الزبون بنفس الدورة
@@ -826,12 +834,16 @@ begin
 end $$;
 
 -- تسجيل دفعة
+-- p_paid_at: وقت القبض الفعلي من الجهاز (الدفعة المسجّلة بدون نت بتوصل متأخرة). تحديث 013
+drop function if exists public.record_payment(uuid, uuid, numeric, text, text, text, boolean);
 create or replace function public.record_payment(
   p_client_uuid uuid, p_customer uuid, p_amount numeric, p_method text,
-  p_reference text default '', p_note text default '', p_send_receipt boolean default null)
+  p_reference text default '', p_note text default '', p_send_receipt boolean default null,
+  p_paid_at timestamptz default null)
 returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare cid uuid; cust customers; pay payments; s company_settings; bal numeric; msg_id uuid; body text;
+  v_at timestamptz; locked_until timestamptz;
 begin
   cid := require_perm('payments');
   select * into pay from payments where client_uuid = p_client_uuid;
@@ -843,12 +855,17 @@ begin
   if p_amount is null or p_amount <= 0 then perform fail('المبلغ غير صحيح', 'invalid'); end if;
   if p_method not in ('cash','jawwal_pay','palpay') then perform fail('طريقة الدفع غير معروفة', 'invalid'); end if;
 
-  insert into payments(company_id, customer_id, amount, method, reference, note, client_uuid, created_by)
-  values (cid, p_customer, round(p_amount, 2), p_method, coalesce(p_reference, ''), coalesce(p_note, ''), p_client_uuid, auth.uid())
+  -- وقت القبض: من الجهاز، بس مش بالمستقبل، ولا أقدم من 14 يوم، ولا قبل آخر مطابقة صندوق (عشان ما يغيّر صندوق مقفول)
+  select max(least(cp.period_end, cc.created_at)) into locked_until
+    from cash_closings cc cross join lateral cycle_period(cc.cycle_id) cp where cc.company_id = cid;
+  v_at := least(now(), greatest(coalesce(p_paid_at, now()), now() - interval '14 days', coalesce(locked_until, '-infinity')));
+
+  insert into payments(company_id, customer_id, amount, method, reference, note, client_uuid, created_by, created_at)
+  values (cid, p_customer, round(p_amount, 2), p_method, coalesce(p_reference, ''), coalesce(p_note, ''), p_client_uuid, auth.uid(), v_at)
   returning * into pay;
-  insert into ledger(company_id, customer_id, kind, amount, ref_id, note, created_by)
+  insert into ledger(company_id, customer_id, kind, amount, ref_id, note, created_by, created_at)
   values (cid, p_customer, 'payment', -pay.amount, pay.id,
-          case p_method when 'cash' then 'دفعة نقدية' when 'jawwal_pay' then 'دفعة جوال باي' else 'دفعة بال باي' end, auth.uid());
+          case p_method when 'cash' then 'دفعة نقدية' when 'jawwal_pay' then 'دفعة جوال باي' else 'دفعة بال باي' end, auth.uid(), v_at);
   bal := customer_balance(p_customer);
 
   perform notify(cid, 'payment', format('دفعة %s₪ من %s', fmt_num(pay.amount), cust.name),

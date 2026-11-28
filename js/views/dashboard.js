@@ -138,7 +138,8 @@ export class DashboardView {
 
   #cards(st) {
     const ratio = st.due_cycle ? Math.round(((st.collected_cycle ?? 0) / st.due_cycle) * 100) : 0;
-    const card = (label, value, sub, cls, ic) => h("div", { class: `stat-card stat-card--${cls}` },
+    // href: المربع بيفتح القائمة المقصودة (مثلاً مين عليه مستحقات)
+    const card = (label, value, sub, cls, ic, href) => h(href ? "a" : "div", { class: `stat-card stat-card--${cls}${href ? " stat-card--link" : ""}`, ...(href && { href }) },
       h("div", { class: "stat-card__icon" }, icon(ic, 20)),
       h("span", { class: "stat-card__label", text: label }),
       h("strong", { class: "stat-card__value", text: value }),
@@ -146,7 +147,7 @@ export class DashboardView {
     return h("section", { class: "stat-cards" },
       card("مستحقات الدورة", Fmt.money(st.due_cycle), `${st.readings_done} فاتورة`, "navy", "receipt"),
       card("المحصّل", st.collected_cycle === null ? "—" : Fmt.money(st.collected_cycle), "من بداية الدورة", "teal", "wallet"),
-      card("مجموع الديون", Fmt.money(st.total_debt), `${st.debtors} مشترك عليه مستحقات`, "danger", "alert"),
+      card("مجموع الديون", Fmt.money(st.total_debt), `${st.debtors} مشترك عليه مستحقات`, "danger", "alert", st.debtors > 0 ? "#/customers?f=debt&s=debt" : null),
       card("نسبة التحصيل", st.collected_cycle === null ? "—" : `${ratio}%`, st.disconnected ? `${st.disconnected} مفصول` : null, "amber", "chart"));
   }
 
@@ -156,8 +157,11 @@ export class DashboardView {
       .sort((a, b) => b.balance - a.balance);
     const head = sectionTitle(`المتأخرون عن السداد (${late.length})`,
       late.length > 0 && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => sendReminders(this.#app, late) } }, icon("send", 16), h("span", { text: "تذكير الجميع" })));
-    if (!late.length) return [head, emptyState("لا يوجد مشتركون متأخرون عن السداد", "checkCircle")];
-    return [head, h("ul", { class: "late-list" }, late.slice(0, 8).map((c) => h("li", { class: "late-item" },
+    // «متأخر» = تجاوز مهلة السداد بعد رسالة الفاتورة، وهو غير «عليه مستحقات» (أي رصيد مستحق)
+    const grace = Number(this.#app.store.state.settings?.grace_hours ?? 48);
+    const note = h("p", { class: "muted late-note", text: `يُعدّ المشترك متأخراً بعد مرور ${grace} ساعة على إرسال رسالة الفاتورة دون سداد.` });
+    if (!late.length) return [head, note, emptyState("لا يوجد مشتركون تجاوزوا مهلة السداد", "checkCircle")];
+    return [head, note, h("ul", { class: "late-list" }, late.slice(0, 8).map((c) => h("li", { class: "late-item" },
       h("a", { class: "late-item__info", href: `#/customer/${c.id}` },
         h("strong", { text: c.name }),
         h("span", { class: "muted", text: `#${c.account_no} · متأخر منذ ${c.late_days ?? 0} يوم${c.status === "disconnected" ? " · مفصول" : ""}` })),
