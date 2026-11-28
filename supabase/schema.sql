@@ -1739,6 +1739,16 @@ revoke execute on function public.audit_row(), public.ledger_immutable(), public
   public.enforce_staff_limit(), public.company_defaults() from authenticated;
 -- الحذف النهائي للشركة: من دالة admin-users (service role) بس
 revoke execute on function public.purge_company(uuid, text) from authenticated;
+-- دوال مساعدة بصلاحية كاملة وبدون فحص للشركة: من جوا الدوال بس (تحديث 012)
+revoke execute on function
+  public.notify(uuid, text, text, text, jsonb, text),
+  public.customer_balance(uuid),
+  public.price_at(uuid, timestamptz),
+  public.render_reading_message(uuid),
+  public.previous_reading(uuid, uuid),
+  public.reading_locked(uuid, uuid),
+  public.cycle_period(uuid)
+from public, anon, authenticated;
 
 -- ------------------------------------------------------------
 -- 9) Realtime للإشعارات + فحص المهلة كل ساعة

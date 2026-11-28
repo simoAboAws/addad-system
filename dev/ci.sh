@@ -19,7 +19,8 @@ step "2) قاعدة البيانات: schema.sql مرتين (آمن لإعادة
 $P -f dev/mock/supabase_bootstrap.sql >/dev/null 2>&1
 $P -f supabase/schema.sql >/dev/null 2>&1 || $P -f supabase/schema.sql
 $P -f supabase/schema.sql >/dev/null 2>&1 || $P -f supabase/schema.sql
-for t in db_test push_test bootstrap_test errors_test; do $P -f "dev/tests/$t.sql" | grep PASSED; done
+for t in db_test push_test bootstrap_test errors_test grants_test; do $P -f "dev/tests/$t.sql" | grep PASSED; done
+node dev/tests/format_test.mjs
 sed "s/'CHANGE-ME-123'/'devpass123'/" supabase/first_admin.sql | $P >/dev/null 2>&1
 
 step "3) تشغيل Supabase المقلّد"
@@ -33,6 +34,7 @@ for i in $(seq 1 60); do
   sleep 1
 done
 sleep 3 # الـ Edge Functions (Deno)
+for i in $(seq 1 30); do curl -s -o /dev/null -X OPTIONS http://localhost:54321/functions/v1/admin-users && break; sleep 1; done
 TOK=$(curl -sf -X POST "http://localhost:54321/auth/v1/token?grant_type=password" -H "apikey: sb_publishable_mock" -H "content-type: application/json" \
   -d '{"email":"admin@addad.local","password":"devpass123"}' | node -pe 'JSON.parse(require("fs").readFileSync(0)).access_token')
 curl -sf -X POST http://localhost:54321/functions/v1/admin-users -H "apikey: sb_publishable_mock" -H "authorization: Bearer $TOK" -H "content-type: application/json" \
@@ -55,5 +57,8 @@ step "10) المتصفح: الطبلونات ومنع تكرار القراءة 
 (cd dev && node stage12-e2e.mjs | tail -1)
 step "11) المتصفح: الجولة الافتتاحية وقراءة البداية والدين السابق"
 (cd dev && node stage13-e2e.mjs | tail -1)
+
+step "12) المتصفح: إصلاحات فحص 28/11 (زر الحفظ، مبلغ الدفعة، الدوال الداخلية، الملفات المكشوفة)"
+(cd dev && node stage14-e2e.mjs | tail -20)
 
 echo; echo "✅✅ كل الاختبارات نجحت"

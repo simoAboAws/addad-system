@@ -722,6 +722,8 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
   .numpad__key { min-height: 54px; font-size: 26px; }
   .round__pad { gap: 8px; }
   .round__nav .btn--lg { min-height: 52px; }
+  /* زر الحفظ دايماً ظاهر فوق الشريط السفلي (والزر الدائري اللي طالع منه) حتى لو طلع تحذير طويل */
+  .round__nav { position: sticky; bottom: calc(var(--bottombar-h) + var(--safe-b) + 26px); z-index: 5; padding-top: 8px; background: linear-gradient(to bottom, transparent, var(--bg) 8px); }
 }
 @media (max-height: 740px) and (max-width: 767px) { .numpad__key { min-height: 46px; font-size: 23px; } .round__value { font-size: 30px; } }
 @media (min-width: 768px) {
