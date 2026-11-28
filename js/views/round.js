@@ -13,6 +13,9 @@ const LIVE_MS = 45000;
 const PANEL_KEY = "addad.round.panel";
 const savedPanel = () => { try { return localStorage.getItem(PANEL_KEY) ?? ""; } catch { return ""; } };
 
+/** عدد خانات الجزء الصحيح: 1415.5 → 4 */
+const intDigits = (x) => String(Math.trunc(Math.abs(Number(x)))).length;
+
 export class RoundView {
   #app;
   #el;
@@ -212,6 +215,9 @@ export class RoundView {
     const value = Number(raw);
     const s = this.#app.store.state.settings;
     const prev = Number(c.prev_value);
+    // أثناء الكتابة: «8» من قراءة سابقة 74 لسا رقم ناقص، مش قراءة أقل. التحذير بيطلع لما يكتمل عدد الخانات
+    // (الحفظ نفسه بيرفض الأقل من السابقة بكل الأحوال)
+    if (value < prev && intDigits(raw) < intDigits(prev)) return;
     const lower = value < prev;
     const b = Billing.preview({
       value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s),

@@ -83,6 +83,16 @@ export class Fmt {
     return x.toISOString().slice(0, 10);
   }
 
+  /**
+   * مبلغ مكتوب باليد: 1,000 و 1٬000 و 12,500.5 = فاصل آلاف، و 12,5 أو 12٫5 = فاصلة عشرية.
+   * (Fmt.digits لحاله بيحوّل كل فاصلة لنقطة، فـ 1,000 كانت بتصير 1)
+   */
+  static amount(s) {
+    const t = Fmt.digits(String(s ?? "").replace(/[\s\u066C\u00A0]/g, "").replace(/,(?=\d{3}(\D|$))/g, (m, _g, i, all) =>
+      /^\d{1,3}(,\d{3})+([.\u066B]\d+)?$/.test(all) ? "" : m));
+    return t.trim() === "" ? NaN : Number(t);
+  }
+
   /** يحوّل الأرقام العربية/الفارسية لإنجليزية */
   static digits(s) {
     return String(s ?? "")

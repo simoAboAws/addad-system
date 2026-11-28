@@ -43,8 +43,17 @@ export async function openPaymentModal(app, customer) {
   let modal;
   const save = h("button", { class: "btn btn--primary", text: "تسجيل الدفعة", type: "button" });
   save.addEventListener("click", () => busy(save, async () => {
-    const amt = Number(Fmt.digits(amount.value));
+    const amt = Fmt.amount(amount.value);
     if (!(amt > 0)) { err.textContent = "يُرجى إدخال مبلغ صحيح"; return; }
+    // مبلغ أكبر من المستحق: غالباً خطأ كتابة (صفر زيادة)، فبنتأكد قبل التسجيل
+    const due = Math.max(balance, 0);
+    if (amt > due && !(await Modal.confirm({
+      title: "تأكيد مبلغ الدفعة",
+      text: due > 0
+        ? `المبلغ المُدخل (${Fmt.money(amt)}) أكبر من الرصيد المستحق (${Fmt.money(due)}). سيُسجَّل الفرق (${Fmt.money(amt - due)}) رصيداً دائناً لصالح المشترك.`
+        : `لا يوجد رصيد مستحق على المشترك. سيُسجَّل المبلغ (${Fmt.money(amt)}) رصيداً دائناً لصالحه.`,
+      confirmText: `تسجيل ${Fmt.money(amt)}`,
+    }))) return;
     const d = formData(form);
     const id = uuid();
     await outbox.add({
@@ -120,7 +129,7 @@ export async function openCustomerForm(app, customer = null) {
     if (isNew) {
       Object.assign(payload, {
         initial_reading: Number(Fmt.digits(d.initial_reading)) || 0,
-        opening_balance: Number(Fmt.digits(d.opening_balance)) || 0,
+        opening_balance: Fmt.amount(d.opening_balance) || 0,
         charge_fee: d.charge_fee,
       });
       const row = await saveNewCustomer(app, payload, op, err);

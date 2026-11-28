@@ -252,6 +252,12 @@ function parseHeaders() {
   }
   return rules;
 }
+function parseRedirects() {
+  const f = path.join(ROOT, "_redirects");
+  if (!fs.existsSync(f)) return [];
+  return fs.readFileSync(f, "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"))
+    .map((l) => { const [from, to, status] = l.split(/\s+/); return { from, to, status: Number(status ?? 302) }; });
+}
 const match = (pattern, p) => new RegExp("^" + pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$").test(p);
 
 http.createServer(async (req, res) => {
@@ -259,6 +265,8 @@ http.createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
   // زي Cloudflare Pages: /index.html بيتحوّل لـ / (308)
   if (p.endsWith("/index.html")) { res.writeHead(308, { location: p.slice(0, -"index.html".length) }); return res.end(); }
+  // زي Cloudflare Pages: قواعد _redirects (بتسبق الملفات الموجودة)
+  for (const r of parseRedirects()) if (match(r.from, p)) { res.writeHead(r.status, { location: r.to }); return res.end(); }
   if (p.endsWith("/")) p += "index.html";
   const file = path.join(ROOT, p);
   if (!file.startsWith(ROOT) || p.startsWith("/dev/") || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
