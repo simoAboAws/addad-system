@@ -34,10 +34,21 @@ export function norm(s) {
 function num(v) {
   if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  const t = Fmt.digits(String(v)).replace(/[^\d.\-]/g, "");
+  // نص زي «1,250 ₪»: فاصل الآلاف ما بيصير فاصلة عشرية (فحص 28/11: كان بيطلع 1.25)
+  const t = String(v).replace(/[^\d٠-٩۰-۹.,٫٬\-]/g, "");
   if (!t || t === "." || t === "-") return null;
-  const n = Number(t);
+  const n = Fmt.amount(t);
   return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * ملف CSV كنص: UTF-8 (Google Sheets، بدون BOM) وإلا windows-1256 (Excel العربي القديم).
+ * مكتبة xlsx لحالها بتفترض ترميز غربي فبتخرب الأسماء العربية.
+ */
+export function decodeCsv(buf) {
+  const bytes = new Uint8Array(buf);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/^\uFEFF/, ""); }
+  catch { return new TextDecoder("windows-1256").decode(bytes); }
 }
 
 const decimals = (n) => (String(n).split(".")[1] ?? "").length;
@@ -87,11 +98,8 @@ function splitNameText(text) {
 }
 
 function cleanPhone(v) {
-  let d = Fmt.digits(String(v ?? "")).replace(/\D/g, "");
-  if (!d) return { phone: "" };
-  if (/^(970|972)\d{9}$/.test(d)) d = "0" + d.slice(3);
-  if (/^5\d{8}$/.test(d)) d = "0" + d;
-  return /^05\d{8}$/.test(d) ? { phone: d } : { phone: "", bad: String(v) };
+  const d = Fmt.mobile(v);
+  return d === null ? { phone: "", bad: String(v) } : { phone: d };
 }
 
 /** تحويل صفوف الملف لمشتركين مع المشاكل بكل صف (بدون أي حفظ) */
@@ -212,7 +220,9 @@ function stepPick(app, body, m) {
     if (!f) return;
     try {
       await loadScript("vendor/xlsx.full.min.js", () => window.XLSX);
-      const wb = window.XLSX.read(await f.arrayBuffer(), { type: "array" });
+      const buf = await f.arrayBuffer();
+      const isCsv = /\.csv$/i.test(f.name) || f.type === "text/csv";
+      const wb = isCsv ? window.XLSX.read(decodeCsv(buf), { type: "string" }) : window.XLSX.read(buf, { type: "array" });
       const sheets = wb.SheetNames.map((n) => ({ name: n, rows: window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, blankrows: true }) }));
       // الورقة اللي فيها عمود الاسم وأكثر صفوف
       const scored = sheets.map((s) => ({ ...s, head: detectHeader(s.rows) })).filter((s) => s.head.score >= 0);

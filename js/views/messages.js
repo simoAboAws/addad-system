@@ -109,6 +109,10 @@ export class MessagesView {
     const already = rows.filter((r) => r.already);
     const parts = fresh.reduce((a, r) => a + r.parts, 0);
     if (!rows.length) { Toast.error("لا توجد قراءات في هذه الدورة بعد"); return; }
+    // مشتركين نشطين لسا ما انقرأت عداداتهم بهالدورة (فحص 28/11: المعاينة ما كانت بتنبّه)
+    const activeList = this.#app.store.state.customers.filter((c) => c.status === "active" && !c._temp && c.current_cycle_id === cycle.id);
+    const active = activeList.length;
+    const unread = activeList.filter((c) => !c.read_this_cycle).length;
 
     const list = h("ul", { class: "sms-list" }, fresh.slice(0, 50).map((r) => h("li", {},
       h("div", { class: "sms-list__head" }, h("strong", { text: r.name }), h("span", { class: "muted ltr", text: r.phone }), badge(`${r.parts} رسالة`, "muted")),
@@ -120,6 +124,8 @@ export class MessagesView {
         h("div", { class: "msg-stats" },
           this.#stat("ستُرسل", fresh.length, "ok"), this.#stat("التكلفة (رسائل)", parts, "amber"),
           this.#stat("أُرسلت سابقاً", already.length), this.#stat("دون رقم جوال", noPhone.length, noPhone.length ? "danger" : "")),
+        unread > 0 && h("div", { class: "alert alert--warn alert--icon" }, icon("alert", 18),
+          h("span", { text: `لم تُسجَّل قراءات ${unread} من أصل ${active} مشتركاً في هذه الدورة بعد، ولن تصلهم رسائل الآن. يمكن إرسال رسائلهم لاحقاً بعد اكتمال القراءات.` })),
         noPhone.length > 0 && h("p", { class: "muted small", text: `دون رقم جوال: ${noPhone.map((r) => r.name).join("، ")}` }),
         fresh.length ? list : h("p", { text: "تم إرسال جميع الرسائل مسبقاً." }),
         fresh.length > 50 && h("p", { class: "muted", text: `و${fresh.length - 50} رسالة أخرى` })),

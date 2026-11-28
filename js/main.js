@@ -207,6 +207,9 @@ class App {
       if (result?.status === "conflict") {
         Toast.show(`تعارض في ${item.label}: القراءة المسجّلة ${result.reading.value}. أُحيلت إلى المدير لمراجعتها.`, { type: "warn", timeout: 7000 });
       }
+      if (result?.status === "late") {
+        Toast.show(`${item.label}: وصلت بعد بدء دورة جديدة، فلم تُسجَّل في الدورة ${result.cycle}. أُحيلت إلى المدير لإدخالها.`, { type: "warn", timeout: 8000 });
+      }
       if (item.customer_id) this.store.refreshCustomer(item.customer_id).catch(() => {});
     });
     this.outbox.addEventListener("failed", ({ detail: { item, error } }) => {

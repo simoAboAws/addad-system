@@ -59,7 +59,7 @@ export async function openPaymentModal(app, customer) {
     await outbox.add({
       id, kind: "payment", fn: "record_payment", customer_id: customer.id,
       label: `دفعة ${Fmt.money(amt)} من ${customer.name}`,
-      args: { p_client_uuid: id, p_customer: customer.id, p_amount: amt, p_method: method, p_reference: d.reference ?? "", p_note: d.note ?? "", p_send_receipt: !!d.receipt },
+      args: { p_client_uuid: id, p_customer: customer.id, p_amount: amt, p_method: method, p_reference: d.reference ?? "", p_note: d.note ?? "", p_send_receipt: !!d.receipt, p_paid_at: new Date().toISOString() },
     });
     store.patchCustomer(customer.id, { balance: balance - amt, paid_since_invoice: Number(customer.paid_since_invoice ?? 0) + amt, pay_status: balance - amt <= 0 ? "paid" : "partial" });
     modal.close(true);
@@ -116,9 +116,11 @@ export async function openCustomerForm(app, customer = null) {
     if (!d.name) { err.textContent = "الاسم مطلوب"; return; }
     const nid = Fmt.digits(d.national_id).replace(/\D/g, "");
     if (nid && nid.length !== 9) { err.textContent = "يجب أن يتكون رقم الهوية من 9 أرقام"; return; }
+    const phone = Fmt.mobile(d.phone);
+    if (phone === null) { err.textContent = "رقم الجوال غير صحيح. يجب أن يتكون من 10 أرقام ويبدأ بـ 05"; return; }
     const payload = {
       ...(isNew ? {} : { id: c.id }),
-      name: d.name, national_id: nid, phone: Fmt.digits(d.phone).replace(/[^\d+]/g, ""), meter_no: d.meter_no, address: d.address, notes: d.notes,
+      name: d.name, national_id: nid, phone, meter_no: d.meter_no, address: d.address, notes: d.notes,
       panel: Fmt.digits(d.panel ?? "").trim(),
       route_order: d.route_order ? Number(Fmt.digits(d.route_order)) : undefined,
     };

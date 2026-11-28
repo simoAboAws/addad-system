@@ -93,6 +93,27 @@ export class Fmt {
     return t.trim() === "" ? NaN : Number(t);
   }
 
+  /**
+   * مفتاح بحث: بيتجاهل الهمزات (أ إ آ ٱ ← ا، ؤ ← و، ئ ← ي)، والتاء المربوطة (ة ← ه)، والألف المقصورة (ى ← ي)،
+   * والتشكيل والتطويل، وحالة الأحرف الإنجليزية. «ابو سمره» = «أبو سمرة»
+   */
+  static searchKey(s) {
+    return Fmt.digits(String(s ?? "")).toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+      .replace(/\s+/g, " ").trim();
+  }
+
+  /** رقم جوال فلسطيني بصيغة 05xxxxxxxx (بيقبل 970/972 و5xxxxxxxx). فاضي = "" ، وغلط = null */
+  static mobile(v) {
+    let d = Fmt.digits(String(v ?? "")).replace(/\D/g, "");
+    if (!d) return "";
+    if (/^00(970|972)\d{9}$/.test(d)) d = d.slice(2);
+    if (/^(970|972)\d{9}$/.test(d)) d = "0" + d.slice(3);
+    if (/^5\d{8}$/.test(d)) d = "0" + d;
+    return /^05\d{8}$/.test(d) ? d : null;
+  }
+
   /** يحوّل الأرقام العربية/الفارسية لإنجليزية */
   static digits(s) {
     return String(s ?? "")

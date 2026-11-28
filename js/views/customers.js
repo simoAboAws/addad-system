@@ -10,6 +10,7 @@ import { Billing } from "../core/billing.js";
 
 const FILTERS = [
   { id: "all", label: "جميع الحالات", test: () => true },
+  { id: "debt", label: "عليه مستحقات", test: (c) => Number(c.balance) > 0 && c.status !== "archived" },
   { id: "paid", label: "مسدَّد", test: (c) => c.pay_status === "paid" && c.status === "active" },
   { id: "partial", label: "مسدَّد جزئياً", test: (c) => c.pay_status === "partial" && c.status === "active" },
   { id: "late", label: "متأخر عن السداد", test: (c) => c.pay_status === "late" },
@@ -66,13 +67,14 @@ export function smartFilter(customers, rawQuery) {
     else if (tok === "استثنائي") tests.push((c) => Billing.isSpecial(c));
     else if (tok === "جديد") tests.push((c) => c.is_new);
     else if (tok === "مديون" || tok === "دين") tests.push((c) => c.balance > 0);
-    else words.push(tok.toLowerCase());
+    else words.push(Fmt.searchKey(tok));
   }
-  const text = words.join(" ");
-  return customers.filter((c) => tests.every((t) => t(c)) && (!text || (
-    c.name.toLowerCase().includes(text) || (c.account_no != null && String(c.account_no).startsWith(text)) ||
-    (c.national_id && c.national_id.includes(text)) ||
-    (c.phone && c.phone.includes(text)) || (c.meter_no && c.meter_no.toLowerCase().includes(text)))));
+  // كل كلمة لازم تنطبق على إشي (الاسم أو الأرقام)، وبأي ترتيب: «الفرا سامر» = «أبو سامر الفرا»
+  const matches = (c, w) => Fmt.searchKey(c.name).includes(w) ||
+    (c.account_no != null && String(c.account_no).startsWith(w)) ||
+    (c.national_id && c.national_id.includes(w)) ||
+    (c.phone && c.phone.includes(w)) || (c.meter_no && c.meter_no.toLowerCase().includes(w));
+  return customers.filter((c) => tests.every((t) => t(c)) && words.every((w) => matches(c, w)));
 }
 
 export class CustomersView {
@@ -94,6 +96,7 @@ export class CustomersView {
     this.#app = app;
     this.#params = params;
     if (params.query?.f) ui.filter = params.query.f;
+    if (params.query?.s && SORTS.some(([id]) => id === params.query.s)) ui.sort = params.query.s;
     this.#build();
     this.#onStore = () => this.#refresh();
     app.store.addEventListener("change", this.#onStore);
