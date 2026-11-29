@@ -77,20 +77,33 @@ const visibleAboveBar = (p) => p.evaluate(() => {
   return s.top >= 0 && s.bottom <= limit;
 });
 
+// آخر صف بلوحة الأرقام (. 0 مسح) ما بيغطيه زر الحفظ ولا الشريط السفلي (خطأ 29/11)
+const keysVisible = (p) => p.evaluate(() => {
+  const keys = [...document.querySelectorAll(".round__pad .numpad__key")];
+  const last = keys[keys.length - 1].getBoundingClientRect();
+  const nav = document.querySelector(".round__nav").getBoundingClientRect();
+  const bar = document.querySelector(".bottombar")?.getBoundingClientRect();
+  return last.bottom <= nav.top + 1 && last.bottom <= (bar?.top ?? innerHeight) && keys[0].getBoundingClientRect().top >= 0;
+});
+
 // ---------- 3) زر «حفظ والتالي» ظاهر بكل المقاسات، حتى مع تحذير القراءة الأقل ----------
-for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { width: 360, height: 640 }]) {
+for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { width: 360, height: 640 }, { width: 375, height: 568 }]) {
   const { ctx, p } = await open(size, `sa${stamp}`);
   await p.evaluate((id) => { location.hash = `#/round/${id}`; }, r1);
   await p.waitForSelector(".numpad");
+  await p.waitForTimeout(200); // fitRoundNav بيشتغل بالـ frame الجاي
   const tag = `${size.width}x${size.height}`;
   check(await visibleAboveBar(p), `${tag}: زر الحفظ ظاهر قبل الكتابة`);
+  check(await keysVisible(p), `${tag}: كل لوحة الأرقام ظاهرة ومش مغطاة`);
   await p.click('.numpad__key[aria-label="8"]');
   check(!(await p.locator(".round__warn .alert--danger").count()), `${tag}: «8» من 74 ما بيطلّع تحذير «أقل من السابقة» أثناء الكتابة`);
   check(await visibleAboveBar(p), `${tag}: زر الحفظ ظاهر بعد أول رقم`);
   await p.click('.numpad__key[aria-label="مسح"]');
   for (const ch of "70") await p.click(`.numpad__key[aria-label="${ch}"]`);
+  await p.waitForTimeout(200); // fitRoundNav بيشتغل بالـ frame الجاي
   check(await p.locator(".round__warn .alert--danger").count() === 1, `${tag}: «70» من 74 بيطلّع التحذير`);
   check(await visibleAboveBar(p), `${tag}: زر الحفظ ظاهر مع التحذير`);
+  check(await keysVisible(p), `${tag}: لوحة الأرقام مش مغطاة مع التحذير`);
   await p.screenshot({ path: `${OUT}stage14-round-${tag}.png` });
   await ctx.close();
 }

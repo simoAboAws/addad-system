@@ -729,7 +729,25 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
   /* زر الحفظ دايماً ظاهر فوق الشريط السفلي (والزر الدائري اللي طالع منه) حتى لو طلع تحذير طويل */
   .round__nav { position: sticky; bottom: calc(var(--bottombar-h) + var(--safe-b) + 26px); z-index: 5; padding-top: 8px; background: linear-gradient(to bottom, transparent, var(--bg) 8px); }
 }
-@media (max-height: 740px) and (max-width: 767px) { .numpad__key { min-height: 46px; font-size: 23px; } .round__value { font-size: 30px; } }
+@media (max-height: 740px) and (max-width: 767px) {
+  .numpad__key { min-height: 44px; font-size: 23px; }
+  .numpad { gap: 5px; }
+  .round__value { font-size: 30px; }
+  .round__display { min-height: 52px; padding: 4px; }
+  .round__card { padding: 8px 12px; }
+  .round__pad { gap: 6px; }
+  .round__nav .btn--lg { min-height: 44px; }
+}
+/* شاشات قصيرة جداً: عنوان الخانة بيضل لقارئ الشاشة بس (المربع والقراءة السابقة واضحين) */
+@media (max-height: 700px) and (max-width: 767px) {
+  .round__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .numpad__key { min-height: 42px; }
+  .numpad { gap: 4px; }
+  .round__card { gap: 6px; }
+  .round__pad { gap: 4px; }
+}
+/* الشاشة أقصر من المحتوى: الزر بمكانه الطبيعي بدل ما يغطي لوحة الأرقام (fitRoundNav بـ round.js) */
+.round__nav.round__nav--flow { position: static; background: none; padding-top: 0; }
 @media (min-width: 768px) {
   .round__layout { grid-template-columns: 1fr minmax(300px, 380px); align-items: start; }
   .numpad__key { min-height: 68px; }
