@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>عدّاد · الاتجاه أ: «دفتر الجابي» (مسودة G4)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Readex+Pro:wght@500;600;700&display=swap">
+<style>
+:root{--paper:#FAF7F0;--sheet:#FFFFFF;--ink:#13233F;--ink2:#4A5468;--line:#7D7666;--rule:#E3DCCB;--blue:#1F4FBF;--onblue:#FFFFFF;--red:#9E1C14;--green:#1E6B3A;--amber:#8A5A00;--margin:#E2A69E;
+--fh:"Readex Pro","IBM Plex Sans Arabic",sans-serif;--fb:"IBM Plex Sans Arabic",sans-serif}
+.dark{--paper:#16191F;--sheet:#20242C;--ink:#EDE6D6;--ink2:#A9AFBC;--line:#80868F;--rule:#2C313A;--blue:#8FB0FF;--onblue:#16191F;--red:#FF8A80;--green:#7ED69A;--amber:#E8B85C;--margin:#6A3631}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.5 var(--fb);background:#ECE8DF;color:#13233F;padding:24px 12px 64px}
+.n{direction:ltr;unicode-bidi:isolate;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.doc,.sec{max-width:390px;margin:0 auto}
+.doc h1{font:700 24px/1.3 var(--fh)}
+.doc p{font-size:14px;color:#4A5468;margin-top:8px}
+.sec{margin-top:36px}
+.sec>h2{font:600 17px/1.4 var(--fh);margin-bottom:10px}
+.sec>p.c{font-size:14px;color:#4A5468;margin:-4px 0 10px}
+.ph{width:390px;max-width:100%;background:var(--paper);color:var(--ink);border:1px solid #BDB5A3;overflow:hidden}
+.ic{width:18px;height:18px;flex:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+/* هيكل */
+.top{height:48px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--sheet);border-bottom:1px solid var(--rule)}
+.logo{width:32px;height:32px;flex:none;border:1px dashed var(--line);display:grid;place-items:center;font-size:8px;line-height:1.15;text-align:center;color:var(--ink2)}
+.co{font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb{display:flex;align-items:center;gap:4px;min-height:44px;min-width:44px;justify-content:center;font-size:14px;color:var(--ink2)}
+.nav{display:flex;height:56px;background:var(--sheet);border-top:1px solid var(--line)}
+.nav a{flex:1;display:grid;place-items:center;font-size:14px;color:var(--ink2);position:relative}
+.nav a[aria-current]{color:var(--ink);font-weight:700}
+.nav a[aria-current]::before{content:"";position:absolute;top:-1px;inset-inline:16%;height:3px;background:var(--blue)}
+/* الختم */
+.st{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;padding:0 6px;border:1.5px solid currentColor;outline:1px solid currentColor;outline-offset:1px;border-radius:2px;white-space:nowrap}
+.st .ic{width:14px;height:14px}
+.un{color:var(--ink2)}.late{color:var(--red)}.paid{color:var(--green)}.part{color:var(--amber)}
+/* الجولة */
+.rb{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px}
+.rb h3{font:600 18px var(--fh)}
+.prog{flex:1;text-align:center;font:600 16px/1.2 var(--fh)}
+.prog i{display:block;width:96px;height:3px;margin:3px auto 0;background:var(--rule);direction:rtl}
+.prog i b{display:block;height:100%;background:var(--blue)}
+.lnk{display:flex;align-items:center;gap:4px;min-height:44px;color:var(--blue);font-weight:700;font-size:15px}
+.card{margin:4px 12px 0;padding:8px 26px 8px 10px;background:var(--sheet) linear-gradient(var(--margin),var(--margin)) no-repeat right 14px top/2px 100%;border:1px solid var(--line);box-shadow:0 2px 0 var(--rule)}
+.r1{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nm{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{font-size:14px;color:var(--ink2)}
+.prev{margin:6px 12px 0;font-size:15px;color:var(--ink2)}.prev b{color:var(--ink);font-size:16px}
+.fld{margin:4px 12px 0;height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:var(--sheet);border:2px solid var(--blue);border-radius:4px}
+.fl{font-size:14px;color:var(--ink2)}
+.rd{font:600 40px/1 var(--fh);color:var(--blue);display:flex;align-items:center}
+.dec{color:var(--red)}
+.car{display:inline-block;width:2px;height:34px;margin-left:3px;background:var(--blue);animation:bk 1s steps(1) infinite}
+@keyframes bk{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.car{animation:none}}
+.pv{display:flex;align-items:baseline;gap:6px;height:28px;margin:6px 12px 0;font-size:15px;color:var(--ink2)}
+.pv b{color:var(--ink);font-size:16px}
+.lead{flex:1;border-bottom:2px dotted var(--line);transform:translateY(-5px)}
+.pv .amt{font:600 20px var(--fh)}
+.kp{direction:ltr;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 12px 0}
+.kp button{height:48px;display:grid;place-items:center;background:var(--sheet);border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;font:500 24px var(--fh)}
+.kp .ic{width:24px;height:24px}
+.act{display:flex;gap:8px;height:56px;margin:8px 12px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:6px;font-weight:700;font-size:17px}
+.pri{flex:2;background:var(--blue);color:var(--onblue)}
+.out{flex:1;border:1.5px solid var(--line)}
+.flip{transform:scaleX(-1)}
+/* الرئيسية */
+.pg{padding:12px}
+.h{font:600 22px/1.3 var(--fh)}
+.cyc{font-size:15px;color:var(--ink2);margin-top:2px}
+.sh{font:600 17px var(--fh);margin-top:16px;padding-bottom:4px;border-bottom:3px double var(--ink)}
+.todo{list-style:none;background:var(--sheet);border:1px solid var(--line);border-top:0}
+.todo a{display:flex;align-items:center;gap:12px;min-height:56px;padding-inline-end:10px;border-bottom:1px solid var(--rule)}
+.todo li:last-child a{border-bottom:0}
+.cnt{width:64px;align-self:stretch;display:grid;place-items:center;font:600 28px var(--fh);border-inline-end:2px solid var(--margin)}
+.todo span{flex:1;font-size:16px}
+.todo .ic{color:var(--ink2)}
+.wide{width:100%;margin-top:10px;min-height:56px;background:var(--blue);color:var(--onblue);flex-direction:column;gap:0;line-height:1.3}
+.wide small{font-weight:500;font-size:14px}
+.led{margin-top:4px}
+.led div{display:flex;align-items:baseline;gap:6px;min-height:40px;padding-top:8px;border-bottom:1px solid var(--rule);font-size:15px;color:var(--ink2)}
+.led dd{color:var(--ink);font:600 18px var(--fh)}
+details{margin-top:12px;border:1px solid var(--line);background:var(--sheet)}
+summary{min-height:48px;display:flex;align-items:center;padding:0 12px;font-weight:700;color:var(--blue);cursor:pointer}
+details p{padding:0 12px 12px;font-size:14px;color:var(--ink2)}
+/* المشتركون */
+.hdr{display:flex;align-items:center;justify-content:space-between}
+.srch{display:flex;align-items:center;gap:8px;height:48px;margin-top:10px;padding:0 12px;background:var(--sheet);border:1.5px solid var(--line);border-radius:4px;color:var(--ink2)}
+.chips{display:flex;gap:6px;margin-top:10px;overflow:hidden}
+.chips b{flex:none;min-height:44px;display:grid;place-items:center;padding:0 12px;border:1px solid var(--line);font-weight:500;font-size:15px;border-radius:2px;background:var(--sheet)}
+.chips b[aria-pressed]{background:var(--ink);color:var(--paper);font-weight:700}
+.rows{list-style:none;background:var(--sheet);border-top:3px double var(--ink)}
+.rows li{padding:8px 26px 8px 12px;border-bottom:1px solid var(--rule);background:linear-gradient(var(--margin),var(--margin)) no-repeat right 14px top/2px 100%}
+.r2{display:flex;align-items:center;gap:8px;margin-top:4px;font-size:14px;color:var(--ink2)}
+.r2 .sp{flex:1}
+.due{font:600 18px var(--fh);color:var(--ink)}
+.pay{min-height:48px;padding:0 12px;border:1.5px solid var(--blue);color:var(--blue);font-weight:700;font-size:15px;border-radius:4px;border-inline-start-style:dashed}
+.pay.fill{background:var(--blue);color:var(--onblue)}
+.pay.lt{border-color:var(--line);color:var(--ink2);font-weight:500}
+/* الشعار والعيّنات */
+.lk{display:flex;align-items:center;gap:12px}
+.wm{font:700 44px/1 var(--fh);color:#13233F;padding-bottom:6px;border-bottom:3px double #13233F}
+.box{background:#FAF7F0;border:1px solid #BDB5A3;padding:16px;display:flex;flex-direction:column;gap:16px}
+.row{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;font-size:13px;color:#4A5468}
+.sig{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#4A5468}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#FAF7F0}
+td,th{border-bottom:1px solid #CFC7B6;padding:6px 4px;text-align:start;vertical-align:middle}
+th{font-weight:700}
+.sw{display:inline-block;width:18px;height:18px;border:1px solid #0004;vertical-align:middle;margin-inline-end:4px}
+.ty{background:#FAF7F0;border:1px solid #BDB5A3;padding:14px;margin-top:12px}
+.focus{outline:3px solid #1F4FBF;outline-offset:2px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="un" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+<symbol id="ok" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="pt" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11z" fill="currentColor"/></symbol>
+<symbol id="lt" viewBox="0 0 16 16"><path d="M8 2l6.5 11.5h-13z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.7v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="sy" viewBox="0 0 16 16"><path d="M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11M3 2.5v3h3M13 13.5v-3h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="bl" viewBox="0 0 16 16"><path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="sr" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+<symbol id="ch" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="bs" viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="mk" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#13233F"/><path d="M18.5 15.5l-.8 33M27.3 14.8l.4 33.6M36.2 15.6l-.5 33.2M45 15l.9 33.4" fill="none" stroke="#F4EBD8" stroke-width="5" stroke-linecap="round"/><path d="M11.5 41.5L52.5 21" stroke="#FF7A66" stroke-width="5" stroke-linecap="round"/></symbol>
+</svg>
+
+<header class="doc">
+<h1>الاتجاه أ: «دفتر الجابي»</h1>
+<p>مسودة اتجاه للمقارنة (G4، المرحلة 1)، وليست تصميماً نهائياً. البيانات وهمية، و«شعار الشركة» مربع بديل. الخطوط تُحمَّل هنا من Google Fonts للمعاينة فقط؛ الإنتاج يستضيف مجموعات فرعية داخل <span class="n">fonts/</span>.</p>
+<p>الفكرة: الواجهة دفتر حساب أمين: هامش أحمر، أسطر مسطّرة، حبر أزرق لما يكتبه الجابي، أحمر الوصل للخانة العشرية و«متأخر»، والحالة «ختم».</p>
+</header>
+
+<section class="sec">
+<h2>1) شعار «عدّاد» الجديد</h2>
+<p class="c">العدّ بالشَّخطات: أربع شخطات وخامسة تقطعها، كما يعدّ الجابي في دفتره. بلا صاعقة ولا عدّاد دائري.</p>
+<div class="box">
+<div class="lk"><svg width="64" height="64" role="img" aria-label="رمز عدّاد"><use href="#mk"/></svg><span class="wm">عدّاد</span></div>
+<div class="row">
+<span><svg width="96" height="96" aria-hidden="true"><use href="#mk"/></svg><br>أيقونة التطبيق</span>
+<span><svg width="32" height="32" aria-hidden="true"><use href="#mk"/></svg><br><span class="n">32</span></span>
+<span><svg width="16" height="16" aria-hidden="true"><use href="#mk"/></svg><br><span class="n">16</span></span>
+</div>
+<span class="sig"><svg width="16" height="16" aria-hidden="true"><use href="#mk"/></svg>بواسطة عدّاد · الإصدار <span class="n">3.0</span></span>
+</div>
+</section>
+
+<section class="sec">
+<h2>2) جولة القراءات (فاتح، الافتراضي)</h2>
+<div class="ph">
+<div class="top"><span class="logo">شعار<br>الشركة</span><b class="co">أحمد عاشور للكهرباء</b><span class="tb"><svg class="ic"><use href="#sy"/></svg><span><span class="n">6</span> معلّقة</span></span></div>
+<div class="rb"><h3>القراءات</h3><div class="prog"><span class="n">37 / 120</span><i><b style="width:31%"></b></i></div><a class="lnk" href="#"><svg class="ic"><use href="#sr"/></svg>بحث / القائمة</a></div>
+<div class="card"><div class="r1"><b class="nm">محمود سليم أبو شعبان</b><span class="st un"><svg class="ic"><use href="#un"/></svg>لم تتم القراءة</span></div><p class="meta">حساب <span class="n">1047</span> · الطبلون <span class="n">3</span> · حي الدرج</p></div>
+<p class="prev">السابقة <b class="n">1520.4</b></p>
+<div class="fld"><span class="fl">القراءة الحالية</span><span class="rd n">1563<span class="dec">.5</span><i class="car"></i></span></div>
+<div class="pv"><span>الاستهلاك <b class="n">43.1 kWh</b></span><i class="lead"></i><b class="n amt">25.86 ₪</b></div>
+<div class="kp"><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button><button>6</button><button>7</button><button>8</button><button>9</button><button>.</button><button>0</button><button aria-label="حذف"><svg class="ic"><use href="#bs"/></svg></button></div>
+<div class="act"><button class="btn pri">حفظ والتالي<svg class="ic"><use href="#ch"/></svg></button><button class="btn out"><svg class="ic flip"><use href="#ch"/></svg>السابق</button></div>
+<nav class="nav"><a href="#">الرئيسية</a><a href="#">المشتركون</a><a href="#" aria-current="page">القراءات</a><a href="#">الرسائل</a><a href="#">المزيد</a></nav>
+</div>
+</section>
+
+<section class="sec">
+<h2>2-ب) جولة القراءات (داكن، اختياري)</h2>
+<div class="ph dark">
+<div class="top"><span class="logo">شعار<br>الشركة</span><b class="co">أحمد عاشور للكهرباء</b><span class="tb"><svg class="ic"><use href="#sy"/></svg><span><span class="n">6</span> معلّقة</span></span></div>
+<div class="rb"><h3>القراءات</h3><div class="prog"><span class="n">37 / 120</span><i><b style="width:31%"></b></i></div><a class="lnk" href="#"><svg class="ic"><use href="#sr"/></svg>بحث / القائمة</a></div>
+<div class="card"><div class="r1"><b class="nm">محمود سليم أبو شعبان</b><span class="st un"><svg class="ic"><use href="#un"/></svg>لم تتم القراءة</span></div><p class="meta">حساب <span class="n">1047</span> · الطبلون <span class="n">3</span> · حي الدرج</p></div>
+<p class="prev">السابقة <b class="n">1520.4</b></p>
+<div class="fld"><span class="fl">القراءة الحالية</span><span class="rd n">1563<span class="dec">.5</span><i class="car"></i></span></div>
+<div class="pv"><span>الاستهلاك <b class="n">43.1 kWh</b></span><i class="lead"></i><b class="n amt">25.86 ₪</b></div>
+<div class="kp"><button>1</button><button>2</button><button>3</button><button>4</button><button>5</button><button>6</button><button>7</button><button>8</button><button>9</button><button>.</button><button>0</button><button aria-label="حذف"><svg class="ic"><use href="#bs"/></svg></button></div>
+<div class="act"><button class="btn pri">حفظ والتالي<svg class="ic"><use href="#ch"/></svg></button><button class="btn out"><svg class="ic flip"><use href="#ch"/></svg>السابق</button></div>
+<nav class="nav"><a href="#">الرئيسية</a><a href="#">المشتركون</a><a href="#" aria-current="page">القراءات</a><a href="#">الرسائل</a><a href="#">المزيد</a></nav>
+</div>
+</section>
+
+<section class="sec">
+<h2>3) الرئيسية للمدير: «عمل اليوم»</h2>
+<div class="ph">
+<div class="top"><span class="logo">شعار<br>الشركة</span><b class="co">أحمد عاشور للكهرباء</b><span class="tb"><svg class="ic"><use href="#sy"/></svg><span><span class="n">6</span> معلّقة</span></span><a class="tb" href="#" aria-label="الإشعارات"><svg class="ic"><use href="#bl"/></svg></a></div>
+<div class="pg">
+<h3 class="h">الرئيسية</h3>
+<p class="cyc">الدورة <span class="n">12</span> · <span class="n">1/11</span> إلى <span class="n">30/11</span></p>
+<h4 class="sh">عمل اليوم</h4>
+<ul class="todo">
+<li><a href="#"><b class="cnt n">83</b><span>لم تُقرأ عداداتهم</span><svg class="ic" aria-label="فتح"><use href="#ch"/></svg></a></li>
+<li><a href="#"><b class="cnt n">23</b><span>متأخرون عن السداد</span><svg class="ic" aria-label="فتح"><use href="#ch"/></svg></a></li>
+<li><a href="#"><b class="cnt n">4</b><span>رسائل فشل إرسالها</span><svg class="ic" aria-label="فتح"><use href="#ch"/></svg></a></li>
+<li><a href="#"><b class="cnt n">6</b><span>عمليات بانتظار المزامنة</span><svg class="ic" aria-label="فتح"><use href="#ch"/></svg></a></li>
+</ul>
+<a class="btn wide" href="#">إرسال فواتير الدورة <span class="n">12</span><small><span class="n">37</span> فاتورة جاهزة للإرسال</small></a>
+<h4 class="sh">مؤشرات الدورة</h4>
+<dl class="led">
+<div><dt>المحصّل</dt><i class="lead"></i><dd class="n">4,860.00 ₪</dd></div>
+<div><dt>المستحقات</dt><i class="lead"></i><dd class="n">7,215.50 ₪</dd></div>
+<div><dt>نسبة القراءة</dt><i class="lead"></i><dd><span class="n">31%</span> <small>(<span class="n">37</span> من <span class="n">120</span>)</small></dd></div>
+</dl>
+<details><summary>عرض التحليل</summary><p>الرسم البياني وتوزيع الدفعات (مطويّان على الجوال).</p></details>
+</div>
+<nav class="nav"><a href="#" aria-current="page">الرئيسية</a><a href="#">المشتركون</a><a href="#">القراءات</a><a href="#">الرسائل</a><a href="#">المزيد</a></nav>
+</div>
+</section>
+
+<section class="sec">
+<h2>4) صف المشترك مع «تسجيل دفعة»</h2>
+<p class="c">الزر «قصاصة وصل» بحافة مخرّمة؛ أخفّ وزناً حين لا توجد مستحقات.</p>
+<div class="ph">
+<div class="pg">
+<div class="hdr"><h3 class="h">المشتركون <span class="n" style="color:var(--ink2);font-size:18px">120</span></h3><a class="lnk" href="#">+ مشترك جديد</a></div>
+<div class="srch"><svg class="ic"><use href="#sr"/></svg>ابحث بالاسم أو رقم الحساب أو الهاتف</div>
+<div class="chips"><b aria-pressed="true">الكل</b><b>لم تتم القراءة</b><b>متأخر عن السداد</b><b>مسدَّد جزئياً</b></div>
+<p class="cyc" style="margin-top:8px">عرض: الكل (<span class="n">120</span>)</p>
+</div>
+<ul class="rows">
+<li><div class="r1"><b>سعيد محمد النجار</b><span class="st late"><svg class="ic"><use href="#lt"/></svg>متأخر عن السداد</span></div><div class="r2"><span>حساب <span class="n">1052</span></span><span class="sp"></span><b class="due n">186.40 ₪</b><button class="pay fill">تسجيل دفعة</button></div></li>
+<li><div class="r1"><b>أم خليل الشوا</b><span class="st part"><svg class="ic"><use href="#pt"/></svg>مسدَّد جزئياً</span></div><div class="r2"><span>حساب <span class="n">1058</span></span><span class="sp"></span><b class="due n">42.00 ₪</b><button class="pay fill">تسجيل دفعة</button></div></li>
+<li><div class="r1"><b>حسن إبراهيم عوض</b><span class="st paid"><svg class="ic"><use href="#ok"/></svg>مسدَّد</span></div><div class="r2"><span>حساب <span class="n">1061</span></span><span class="sp"></span><b class="due n">0.00 ₪</b><button class="pay lt">تسجيل دفعة</button></div></li>
+</ul>
+</div>
+</section>
+
+<section class="sec">
+<h2>5) الألوان والخطوط (التباين محسوب بمعادلة WCAG)</h2>
+<table>
+<tr><th>الدور</th><th>فاتح</th><th>التباين</th><th>داكن</th><th>التباين</th></tr>
+<tr><td>الورق / الورقة</td><td><i class="sw" style="background:#FAF7F0"></i><span class="n">#FAF7F0 / #FFF</span></td><td>—</td><td><i class="sw" style="background:#16191F"></i><span class="n">#16191F / #20242C</span></td><td>—</td></tr>
+<tr><td>حبر (نص أساسي)</td><td><i class="sw" style="background:#13233F"></i><span class="n">#13233F</span></td><td class="n">14.64 / 15.67</td><td><i class="sw" style="background:#EDE6D6"></i><span class="n">#EDE6D6</span></td><td class="n">14.16 / 12.51</td></tr>
+<tr><td>نص ثانوي</td><td><i class="sw" style="background:#4A5468"></i><span class="n">#4A5468</span></td><td class="n">7.11 / 7.61</td><td><i class="sw" style="background:#A9AFBC"></i><span class="n">#A9AFBC</span></td><td class="n">8.00 / 7.07</td></tr>
+<tr><td>حبر أزرق (إدخال، أساسي)</td><td><i class="sw" style="background:#1F4FBF"></i><span class="n">#1F4FBF</span></td><td class="n">6.70 / 7.17</td><td><i class="sw" style="background:#8FB0FF"></i><span class="n">#8FB0FF</span></td><td class="n">8.23 / 7.27</td></tr>
+<tr><td>أحمر الوصل</td><td><i class="sw" style="background:#9E1C14"></i><span class="n">#9E1C14</span></td><td class="n">7.46 / 7.98</td><td><i class="sw" style="background:#FF8A80"></i><span class="n">#FF8A80</span></td><td class="n">7.71 / 6.81</td></tr>
+<tr><td>مسدَّد</td><td><i class="sw" style="background:#1E6B3A"></i><span class="n">#1E6B3A</span></td><td class="n">6.09 / 6.52</td><td><i class="sw" style="background:#7ED69A"></i><span class="n">#7ED69A</span></td><td class="n">10.04 / 8.87</td></tr>
+<tr><td>مسدَّد جزئياً</td><td><i class="sw" style="background:#8A5A00"></i><span class="n">#8A5A00</span></td><td class="n">5.54 / 5.93</td><td><i class="sw" style="background:#E8B85C"></i><span class="n">#E8B85C</span></td><td class="n">9.59 / 8.47</td></tr>
+<tr><td>حدود الحقول والمفاتيح</td><td><i class="sw" style="background:#7D7666"></i><span class="n">#7D7666</span></td><td class="n">4.21 / 4.51</td><td><i class="sw" style="background:#80868F"></i><span class="n">#80868F</span></td><td class="n">4.80 / 4.24</td></tr>
+<tr><td>سطر مسطّر، هامش</td><td><span class="n">#E3DCCB · #E2A69E</span></td><td>زخرفي</td><td><span class="n">#2C313A · #6A3631</span></td><td>زخرفي</td></tr>
+</table>
+<p class="c" style="margin-top:6px">الرقمان: على الورق / على الورقة البيضاء (الداكن: على الخلفية / على السطح). نص الزر الأساسي: أبيض على الأزرق <span class="n">7.17</span>، وفي الداكن <span class="n">#16191F</span> على <span class="n">#8FB0FF</span> <span class="n">8.23</span>.</p>
+<div class="ty">
+<p style="font:600 28px/1.3 var(--fh)">عمل اليوم</p>
+<p style="font:600 32px/1.3 var(--fh)" class="n">1563.5 · 25.86 ₪ · 0599-123456</p>
+<p style="font-size:16px;margin-top:6px">Readex Pro <span class="n">600</span> للعناوين والأرقام الكبيرة، وIBM Plex Sans Arabic للنص: «حُفظت على الجهاز، وستُرسل عند الاتصال».</p>
+<p style="margin-top:10px"><button class="btn out focus" style="padding:0 16px;display:inline-flex">مثال: حلقة التركيز</button></p>
+<svg viewBox="0 0 200 90" width="200" height="90" role="img" aria-label="نموذج رسم الحالات الفارغة: دفتر مفتوح" style="margin-top:12px;display:block">
+<g fill="none" stroke="#13233F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20q40-8 80 0v60q-40-8-80 0zM100 20q40-8 80 0v60q-40-8-80 0z"/><path d="M30 36q30-5 60 0M30 50q30-5 60 0M30 64q30-5 60 0M110 36q30-5 60 0M110 50q30-5 60 0"/><path d="M118 66l1-10M124 66l.5-10M130 66l-.5-10M136 66l.5-10M114 63l26-6" stroke="#9E1C14"/></g><path d="M86 20v60" stroke="#E2A69E" stroke-width="2"/>
+</svg>
+<p class="c">نموذج أسلوب الرسم للحالات الفارغة: خط حبر واحد بلا تعبئة ولا تدرّج.</p>
+</div>
+</section>
+</body>
+</html>
