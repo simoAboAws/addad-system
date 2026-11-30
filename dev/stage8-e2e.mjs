@@ -87,7 +87,7 @@ await p.evaluate((id) => { location.hash = `#/round/${id}`; }, custId);
 await p.waitForSelector(".numpad");
 for (const ch of "200") await p.click(`.numpad__key[aria-label="${ch}"]`);
 const bill = await p.textContent(".round__bill");
-check(bill.includes("سعر الكيلو 0.5 ₪") && bill.includes("50 ₪"), "المعاينة: 100 كيلو × 0.5 = 50 ₪");
+check(bill.includes("× 0.5 ₪") && bill.includes("50 ₪"), "المعاينة: 100 كيلو × 0.5 = 50 ₪");
 await p.click(".round__save");
 await p.waitForTimeout(1500);
 const r = (await call(`/rest/v1/readings?select=price,final_amount&customer_id=eq.${custId}`, bossTok, null, "GET")).data ?? [];

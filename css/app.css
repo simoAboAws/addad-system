@@ -529,62 +529,6 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .bill-mini { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font-weight: 600; font-size: 14.5px; }
 
 /* ---------- جولة القراءات ---------- */
-.round { gap: 12px; }
-.round__top { display: flex; gap: 12px; align-items: center; }
-.round__progress { flex: 1; display: grid; gap: 6px; }
-.round__progress-row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
-.round__layout { display: grid; gap: 12px; }
-.round__card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; display: grid; gap: 12px; box-shadow: var(--shadow); }
-.round__who { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-.round__name { font-size: 22px; }
-.round__who p { font-size: 13.5px; }
-.round__badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.round__prev { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-2); font-size: 14px; }
-.round__prev-value { font-size: 22px; font-variant-numeric: tabular-nums; }
-.round__display { display: flex; align-items: baseline; justify-content: center; gap: 8px; padding: 10px; border-radius: var(--radius); border: 1.5px solid var(--amber); background: var(--amber-soft); min-height: 78px; direction: ltr; box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 12%, transparent); }
-.round__value { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 1px; line-height: 1.2; }
-.round__value.is-empty { color: var(--muted); opacity: .5; }
-.round__unit { color: var(--muted); font-weight: 600; }
-.round__bill { display: grid; gap: 4px; }
-.round__bill:empty, .round__warn:empty { display: none; }
-.bill-line { display: flex; justify-content: space-between; font-size: 15px; color: var(--text-2); }
-.bill-line--min { color: var(--info-fg); }
-.bill-line--total { padding-top: 6px; border-top: 1px dashed var(--border); color: var(--text); font-size: 18px; }
-.bill-line--total strong { font-size: 22px; }
-.round__warn { display: grid; gap: 8px; }
-.round__pad { display: grid; gap: 12px; }
-.round__nav { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
-.round__nav:has(> :nth-child(3)) { grid-template-columns: auto auto 1fr; }
-.round__save { font-size: 18px; }
-.round__done { display: grid; justify-items: center; gap: 8px; padding: 28px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--ok-fg); box-shadow: var(--shadow); }
-.round__done p { color: var(--text); font-size: 17px; }
-.round__done .muted { color: var(--muted); font-size: 14px; }
-.numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; direction: ltr; user-select: none; }
-.numpad__key { min-height: 62px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); font-size: 28px; font-weight: 500; box-shadow: 0 1px 0 var(--border-strong), var(--shadow-sm); transition: transform .08s var(--ease), background-color .08s var(--ease); }
-.numpad__key:active { transform: scale(.95); box-shadow: none; background: var(--surface-3); }
-.numpad__key--del { color: var(--danger-fg); display: grid; place-items: center; }
-@media (max-width: 767px) {
-  .round { gap: 8px; }
-  .round__card { padding: 12px; gap: 8px; border-radius: 16px; }
-  .round__name { font-size: 19px; }
-  .round__prev { padding: 6px 10px; }
-  .round__prev-value { font-size: 18px; }
-  .round__display { min-height: 60px; padding: 6px; }
-  .round__value { font-size: 36px; }
-  .bill-line { font-size: 14px; }
-  .bill-line--total strong { font-size: 19px; }
-  .numpad { gap: 6px; }
-  .numpad__key { min-height: 54px; font-size: 26px; }
-  .round__pad { gap: 8px; }
-  .round__nav .btn--lg { min-height: 52px; }
-  /* زر الحفظ دايماً ظاهر فوق الشريط السفلي (والزر الدائري اللي طالع منه) حتى لو طلع تحذير طويل */
-  .round__nav { position: sticky; bottom: calc(var(--bottombar-h) + var(--safe-b) + 26px); z-index: 5; padding-top: 8px; background: linear-gradient(to bottom, transparent, var(--bg) 8px); }
-}
-@media (max-height: 740px) and (max-width: 767px) { .numpad__key { min-height: 46px; font-size: 23px; } .round__value { font-size: 30px; } }
-@media (min-width: 768px) {
-  .round__layout { grid-template-columns: 1fr minmax(300px, 380px); align-items: start; }
-  .numpad__key { min-height: 68px; }
-}
 .pick-list li { border-bottom: 1px solid var(--border); }
 .pick-list__btn { width: 100%; display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; text-align: start; padding: 12px 4px; border: 0; background: transparent; min-height: 48px; }
 
@@ -760,12 +704,8 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 @media (min-width: 640px) { .cycle-number { grid-template-columns: 1fr auto; align-items: end; } }
 
 /* ---------- المرحلة 12: الطبلونات وقارئ القراءة ---------- */
-.toolbar__select[hidden], .round__panel[hidden] { display: none; }
-.round__top { flex-wrap: wrap; }
-.round__panel { flex: 1 1 100%; min-height: 44px; font-size: 16px; font-weight: 600; border-color: var(--teal); }
-@media (min-width: 768px) { .round__panel { flex: 0 0 220px; } }
-.round__by { font-weight: 600; color: var(--teal); text-align: center; }
-.panel-input { display: block; }
+.toolbar__select[hidden] { display: none; }
+@media (min-width: 768px) { .panel-input { display: block; }
 .panel-input .input { width: 100%; }
 .panel-pick { list-style: none; margin: 0; padding: 0; max-height: 45vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius, 12px); }
 .panel-pick li + li { border-top: 1px solid var(--border); }
@@ -774,7 +714,5 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .panel-pick__name { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .danger-zone { border: 1px solid color-mix(in srgb, var(--danger-fg) 35%, var(--border)); }
 .danger-zone .card__title, .danger-zone h3 { color: var(--danger-fg); }
-.round__by-at { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 2px; }
 .alert--info { background: color-mix(in srgb, var(--teal) 10%, var(--surface)); color: var(--text); }
-.round__intro { margin-block: 8px; }
 } /* @layer legacy */

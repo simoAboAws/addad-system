@@ -45,7 +45,8 @@
     position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
     margin: 0; padding: 0; border: 0; background: transparent; color: var(--ink); overflow: hidden;
   }
-  .modal[open] { display: flex; align-items: flex-end; justify-content: center; }
+  .modal[open], .modal.is-closing { display: flex; align-items: flex-end; justify-content: center; }
+  .modal.is-closing { z-index: 60; pointer-events: none; }
   .modal::backdrop { background: transparent; }
   .modal__backdrop { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity var(--d-out) var(--ease-std); }
   .modal.is-open .modal__backdrop { opacity: 1; transition-duration: var(--d-in); }
@@ -66,7 +67,7 @@
   .modal__foot { display: flex; gap: var(--s2); padding: var(--s3) var(--s4) var(--s4); border-top: 1px solid var(--hair); }
   .modal__foot .btn { flex: 1; }
   @media (min-width: 600px) and (min-height: 500px) {
-    .modal[open] { align-items: center; padding: var(--s5); }
+    .modal[open], .modal.is-closing { align-items: center; padding: var(--s5); }
     .modal__panel { max-width: 560px; border-radius: var(--r-dlg); box-shadow: var(--sh-dlg); padding-top: var(--s3); transform: translateY(8px) scale(.98); }
     .modal__panel::before { display: none; }
     .modal__panel--sm { max-width: 440px; }

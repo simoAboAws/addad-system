@@ -1,8 +1,11 @@
-// جولة القراءات: زبون واحد بالشاشة، لوحة أرقام كبيرة، الفاتورة بتنحسب أثناء الكتابة، بيشتغل بدون نت
+// القراءات (G3 2-ج، G4 §4–§5): مشترك واحد بالشاشة، نافذة العدّاد، لوحة أرقام 48، وحفظ بصف مستقل تحت اللوحة.
+// الشاشة شبكة صفوف ثابتة (بلا تمرير على أي جوال ≥ 320×568 كتطبيق مثبّت)، والنتيجة بتنعرض داخل الصفحة (بلا إشعار عائم).
+// بتشتغل بدون نت: الحفظ بصندوق الصادر، والشارة بتعدّ المعلّق.
 import { h, icon, mount, uuid, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Billing } from "../core/billing.js";
-import { NumPad, Modal, Toast, toggle, emptyState, badge } from "../ui/components.js";
+import { NumPad, Modal, Toast, toggle, emptyState, statusMark } from "../ui/components.js";
+import { MeterWindow } from "../ui/meter-window.js";
 import { openEditReading, panelsOf, openInitialReading, finishOpening } from "./actions.js";
 import { smartFilter } from "./customers.js";
 
@@ -15,6 +18,8 @@ const savedPanel = () => { try { return localStorage.getItem(PANEL_KEY) ?? ""; }
 
 /** عدد خانات الجزء الصحيح: 1415.5 → 4 */
 const intDigits = (x) => String(Math.trunc(Math.abs(Number(x)))).length;
+/** رقم داخل جملة عربية: معزول الاتجاه وجدولي */
+const n = (text, tag = "b") => h(tag, { class: "num", text });
 
 export class RoundView {
   #app;
@@ -24,16 +29,21 @@ export class RoundView {
   #order = [];
   #meterChange = false;
   #reason = "";
-  #display;
+  #win = null;
   #bill;
   #warn;
+  #note;
   #saveBtn;
+  #backBtn;
   #onStore;
   #onlyUnread = true;
   #panel = savedPanel();
   #timer = null;
   #shownRead = null;
   #cycleId = null;
+  #flash = null;   // تأكيد ضمني بعد الحفظ: { text } يظهر مكان المعاينة لحد أول ضغطة
+  #rollFrom = "";  // أرقام القراءة المحفوظة لحركة الدوران
+  #odd = null;     // استهلاك غير معتاد ظاهر: الحفظ = «تأكيد وحفظ»
 
   constructor(app, params) {
     this.#app = app;
@@ -68,6 +78,9 @@ export class RoundView {
 
   get element() { return this.#el; }
   get viewName() { return "round"; }
+  /** الصفحة بترسم شريطها بنفسها (العنوان + التقدّم + البحث) */
+  get ownHeader() { return true; }
+  focusTarget() { return this.#win?.element ?? null; }
 
   /** مفتاح الوضع: الدورة الحالية أو الجولة الافتتاحية (تغيّره = إعادة رسم) */
   #modeKey() { return this.#opening ? "opening" : (this.#app.store.state.cycle?.id ?? null); }
@@ -88,17 +101,47 @@ export class RoundView {
     return c ? this.#app.store.customer(c.id) ?? c : null;
   }
 
+  /** شريط الجولة: العنوان (أو الطبلون) · التقدّم بتدريج · «بحث / القائمة» */
+  #bar(done, total) {
+    const { store } = this.#app;
+    const opening = this.#opening;
+    const panels = panelsOf(store.state.customers);
+    const panelSel = panels.length > 0 && h("select", { class: "round__panel", attrs: { "aria-label": "الطبلون" },
+      on: { change: (e) => this.#setPanel(e.target.value) } },
+      h("option", { value: "", text: "جميع الطبلونات", selected: !this.#panel }),
+      panels.map((p) => {
+        const list = store.state.customers.filter((x) => x.status !== "archived" && (x.panel ?? "") === p);
+        return h("option", { value: p, text: `طبلون ${p} (${list.filter((x) => this.#isRead(x)).length}/${list.length})`, selected: p === this.#panel });
+      }));
+    const fill = h("i", { class: "round__ticks-fill" });
+    fill.style.setProperty("--done", total ? String(done / total) : "0");
+    return h("div", { class: "round__bar round__progress-row" },
+      h("h2", { class: `round__title ${panelSel ? "sr-only" : ""}`, text: opening ? "الجولة الافتتاحية" : "القراءات" }),
+      panelSel,
+      total > 0 && h("div", { class: "round__prog", attrs: { role: "img", "aria-label": `${done} من ${total} قراءة` } },
+        h("span", { class: "num", attrs: { "aria-hidden": "true" }, text: `${done} / ${total}` }),
+        h("span", { class: "round__ticks", attrs: { "aria-hidden": "true" } }, fill)),
+      total > 0 && h("button", { class: "round__find", type: "button", on: { click: () => this.#openList() } },
+        icon("g-search", 20), h("span", { text: "بحث / القائمة" })));
+  }
+
   #render() {
     const { store } = this.#app;
     const cycle = store.state.cycle;
     const opening = this.#opening;
+    const prevValue = this.#rollFrom;
+    this.#rollFrom = "";
+    this.#win = null;
+    this.#el.className = `page round ${opening ? "round--opening" : ""}`;
     if (!cycle && !opening) {
-      mount(this.#el, emptyState(store.isAdmin ? "لا توجد دورة مفتوحة. يمكنك بدء دورة جديدة من الصفحة الرئيسية." : "لم يبدأ المدير دورة القراءات بعد.", "gauge",
+      this.#el.classList.add("round--empty");
+      mount(this.#el, this.#bar(0, 0), emptyState(store.isAdmin ? "لا توجد دورة مفتوحة. يمكنك بدء دورة جديدة من الصفحة الرئيسية." : "لم يبدأ المدير دورة القراءات بعد.", "gauge",
         store.isAdmin && h("a", { class: "btn btn--primary", href: "#/", text: "الرئيسية" })));
       return;
     }
     if (!this.#order.length) {
-      mount(this.#el, emptyState("لا يوجد مشتركون بعد.", "users", store.can("customers") && h("a", { class: "btn btn--primary", href: "#/customers", text: "إضافة مشتركين" })));
+      this.#el.classList.add("round--empty");
+      mount(this.#el, this.#bar(0, 0), emptyState("لا يوجد مشتركون بعد.", "users", store.can("customers") && h("a", { class: "btn btn--primary", href: "#/customers", text: "إضافة مشتركين" })));
       return;
     }
     const c = this.#c;
@@ -106,64 +149,87 @@ export class RoundView {
     const total = this.#order.length;
     this.#meterChange = false;
     this.#reason = "";
-
-    const progressFill = h("span", { class: "progress__fill" });
-    progressFill.style.width = `${(done / total) * 100}%`;
-    const panels = panelsOf(store.state.customers);
-    const panelSel = panels.length > 0 && h("select", { class: "input input--sm round__panel", attrs: { "aria-label": "الطبلون" },
-      on: { change: (e) => this.#setPanel(e.target.value) } },
-      h("option", { value: "", text: "جميع الطبلونات", selected: !this.#panel }),
-      panels.map((p) => {
-        const list = store.state.customers.filter((x) => x.status !== "archived" && (x.panel ?? "") === p);
-        return h("option", { value: p, text: `طبلون ${p} (${list.filter((x) => this.#isRead(x)).length}/${list.length})`, selected: p === this.#panel });
-      }));
-    const top = h("div", { class: "round__top" },
-      panelSel,
-      h("div", { class: "round__progress" },
-        h("div", { class: "round__progress-row" },
-          h("strong", { text: opening ? "الجولة الافتتاحية" : `الدورة ${cycle.number} · ${Fmt.dayDate(cycle.scheduled_date)}` }),
-          h("span", { class: "muted", text: `${done}/${total} قراءة` })),
-        h("div", { class: "progress progress--amber" }, progressFill)),
-      h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#openList() } }, icon("search", 18), h("span", { text: "بحث / القائمة" })),
-      opening && store.isAdmin && h("button", { class: "btn btn--primary btn--sm", on: { click: () => finishOpening(this.#app) } }, icon("check", 18), h("span", { text: "إنهاء الجولة الافتتاحية" })));
-    const intro = opening && h("div", { class: "alert alert--info alert--icon round__intro" }, icon("gauge", 18),
-      h("span", { text: "الجولة الافتتاحية: سجّل الرقم الظاهر فعلياً على العداد. تُعتمد القراءة قراءةَ بداية دون فاتورة، وتُحتسب أول فاتورة منها في الدورة القادمة." }));
-
-    this.#display = h("div", { class: "round__display", attrs: { "aria-live": "polite" } });
-    this.#bill = h("div", { class: "round__bill" });
-    this.#warn = h("div", { class: "round__warn" });
+    this.#odd = null;
 
     const already = this.#isRead(c);
     this.#shownRead = !!already;
+    const prev = opening ? c.initial_reading : c.prev_value;
     const prevDate = opening ? "للمقارنة فقط" : c.prev_read_at ? Fmt.dayDate(c.prev_read_at) : "القراءة الأولى";
-    const card = h("section", { class: "round__card" },
+    const meta = [`حساب ${Fmt.account(c)}`, c.meter_no && `عداد ${c.meter_no}`, c.panel && `الطبلون ${c.panel}`, c.address].filter(Boolean).join(" · ");
+    const status = c._pending ? "pending" : already ? "read" : c.status === "disconnected" ? "cut" : "unread";
+
+    // بطاقة المشترك + السابقة (display: contents، كل سطر صف بالشبكة)
+    const card = h("div", { class: "round__card" },
       h("div", { class: "round__who" },
-        h("div", {},
-          h("h2", { class: "round__name" }, c.name, Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
-          h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
-        h("div", { class: "round__badges" },
-          c.status === "disconnected" && badge("مفصول", "dark"),
-          already && badge("تمت القراءة", "ok"),
-          c._pending && badge("بانتظار المزامنة", "warn"))),
-      h("div", { class: "round__prev" },
-        h("span", { class: "muted", text: opening ? "القراءة المسجّلة سابقاً" : "القراءة السابقة للعداد" }),
-        h("strong", { class: "round__prev-value", text: Fmt.num(opening ? c.initial_reading : c.prev_value) }),
-        h("span", { class: "muted", text: prevDate })),
-      !already && h("label", { class: "round__label", text: opening ? "أدخل القراءة الحقيقية الظاهرة على العداد" : "أدخل القراءة الحالية الظاهرة على العداد" }),
-      this.#display, this.#bill, this.#warn);
+        h("div", { class: "round__r1" },
+          h("h3", { class: "round__name" }, h("span", { class: "round__name-text", text: c.name }), Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
+          statusMark(status),
+          h("span", { class: "round__prev-inline" }, "السابقة ", n(Fmt.num(prev)))),
+        h("p", { class: "round__meta", text: meta })),
+      h("p", { class: "round__prev" },
+        h("span", { text: opening ? "المسجّلة سابقاً" : "السابقة" }), " ", n(Fmt.num(prev)),
+        h("span", { class: "round__prev-date", text: ` · ${prevDate}` })));
 
+    // نافذة العدّاد
+    this.#win = new MeterWindow({ label: already ? "القراءة المسجّلة" : opening ? "القراءة الافتتاحية" : "القراءة الحالية", editable: !already });
+    const field = h("div", { class: "round__field" },
+      h("span", { class: "round__label", attrs: { "aria-hidden": "true" } }, already ? "المسجّلة" : h("span", {}, "القراءة", h("span", { class: "round__label-2" }, " الحالية"))),
+      this.#win.element);
+
+    // صف المعاينة / التنبيه / التأكيد الضمني (واحد بس ظاهر)
+    this.#warn = h("div", { class: "round__warn" });
+    this.#bill = h("div", { class: "round__bill" });
+    this.#note = h("div", { class: "round__note", attrs: { role: "status" } });
+    const statusRow = h("div", { class: "round__status" }, this.#warn, this.#bill, this.#note);
+
+    const spacer = h("div", { class: "round__spacer" },
+      opening && h("p", { class: "round__intro" }, icon("g-meter", 16),
+        h("span", { text: "الجولة الافتتاحية: سجّل الرقم الظاهر فعلياً على العداد. تُعتمد قراءةَ بداية دون فاتورة، وتُحتسب أول فاتورة منها في الدورة القادمة." })));
+
+    // الإجراءات: «حفظ والتالي» (أعرض، في البداية تحت الإبهام) + «السابق»
+    this.#saveBtn = h("button", { class: "btn btn--primary round__save", type: "button", on: { click: () => (already ? this.#next() : this.#save()) } });
+    this.#backBtn = h("button", { class: "btn btn--outline round__back", type: "button", disabled: this.#index === 0, on: { click: () => (this.#odd ? this.#clear() : this.#go(this.#index - 1)) } });
     const nav = h("div", { class: "round__nav" },
-      h("button", { class: "btn btn--ghost btn--lg", attrs: { "aria-label": "السابق" }, disabled: this.#index === 0, on: { click: () => this.#go(this.#index - 1) } }, icon("chevronRight", 22), h("span", { text: "السابق" })),
-      already && (!opening || store.isAdmin)
-        ? h("button", { class: "btn btn--ghost btn--lg", on: { click: () => this.#edit() }, disabled: !store.writable }, icon("edit", 20), h("span", { text: "تعديل" }))
-        : null,
-      this.#saveBtn = h("button", { class: "btn btn--amber btn--lg round__save", on: { click: () => (already ? this.#next() : this.#save()) } },
-        h("span", { text: already ? "التالي" : "حفظ والتالي" }), icon("chevronLeft", 22)));
+      this.#saveBtn,
+      already && (!opening || store.isAdmin) && h("button", { class: "btn btn--outline round__edit", type: "button", disabled: !store.writable, on: { click: () => this.#edit() } }, h("span", { text: "تعديل" })),
+      this.#backBtn);
+    this.#drawActions(already);
 
-    if (!store.writable) this.#warn.append(h("p", { class: "text-danger", text: "انتهى الاشتراك، ولا يمكن إضافة قراءات جديدة." }));
+    mount(this.#el, this.#bar(done, total), card, field, statusRow, spacer,
+      h("div", { class: "round__pad" }, already ? this.#readView(c) : this.#pad.element), nav);
 
-    mount(this.#el, top, intro, h("div", { class: "round__layout" }, card, h("div", { class: "round__pad" }, already ? this.#readView(c) : this.#pad.element, nav)));
-    this.#pad.set("");
+    if (already) {
+      this.#win.set(Fmt.plain(opening ? c.initial_reading : c.current_value));
+      if (!opening) mount(this.#bill, h("span", {}, "الفاتورة ", n(Fmt.money(c.current_invoice))));
+    } else {
+      this.#pad.set("");
+      this.#win.rollFrom(prevValue);
+    }
+    if (!store.writable && !already) mount(this.#warn, this.#alert("انتهى الاشتراك، ولا يمكن إضافة قراءات جديدة.", "danger"));
+    this.#drawNote();
+    // التركيز بيضل على خانة القراءة بعد الحفظ (G3 3-د)، إلا إذا المستخدم بمكان ثاني (حوار، قائمة)
+    const a = document.activeElement;
+    if (!already && (!a || a === document.body || this.#el.contains(a) || a.closest?.(".bottombar, .rail, .sidebar"))) {
+      if (this.#el.isConnected) this.#win.element.focus({ preventScroll: true });
+    }
+  }
+
+  #drawActions(already = this.#isRead(this.#c)) {
+    const odd = !already && this.#odd;
+    mount(this.#saveBtn, h("span", { text: already ? "التالي" : odd ? "تأكيد وحفظ" : "حفظ والتالي" }), !odd && icon("g-chev", 20));
+    mount(this.#backBtn, odd ? h("span", { text: "تصحيح" }) : [icon("g-chev", 20, "icon--flip"), h("span", { text: "السابق" })]);
+    this.#backBtn.disabled = !odd && this.#index === 0;
+    this.#saveBtn.setAttribute("aria-disabled", String(!already && !this.#app.store.writable));
+  }
+
+  /** سطر التأكيد الضمني أو اكتمال الجولة (مكان المعاينة، لحد أول ضغطة) */
+  #drawNote() {
+    if (!this.#flash) { mount(this.#note); return; }
+    mount(this.#note, icon("st-ok", 16, "round__ok"), h("span", { class: "round__note-text", text: this.#flash }));
+  }
+
+  #alert(text, kind) {
+    return h("p", { class: `round__alert alert--${kind}`, attrs: { role: "alert" } }, icon(kind === "danger" ? "st-lt" : "alert", 16), h("span", {}, text));
   }
 
   #setPanel(p) {
@@ -172,6 +238,7 @@ export class RoundView {
     this.#buildOrder();
     const i = this.#order.findIndex((c) => !this.#isRead(c));
     this.#index = i >= 0 ? i : 0;
+    this.#flash = null;
     if (this.#order[this.#index]) history.replaceState(null, "", `#/round/${this.#order[this.#index].id}`);
     this.#render();
   }
@@ -179,75 +246,71 @@ export class RoundView {
   #readView(c) {
     if (this.#opening) {
       return h("div", { class: "round__done" },
-        icon("check", 40),
+        icon("st-ok", 28, "round__ok"),
         h("p", { class: "round__by" }, c.opening_read_by_name ? `سُجّلت القراءة الافتتاحية بواسطة ${c.opening_read_by_name}` : "سُجّلت القراءة الافتتاحية",
-          c.opening_read_at && h("span", { class: "round__by-at", text: Fmt.dateTime(c.opening_read_at) })),
-        h("p", {}, "قراءة البداية: ", h("strong", { text: Fmt.num(c.initial_reading) })),
-        h("p", { class: "muted", text: "تُحتسب أول فاتورة من هذه القراءة في الدورة القادمة." }));
+          c.opening_read_at && h("span", { class: "round__by-at num", text: Fmt.dateTime(c.opening_read_at) })),
+        h("p", {}, "قراءة البداية: ", n(Fmt.num(c.initial_reading))),
+        h("p", { class: "round__muted", text: "تُحتسب أول فاتورة من هذه القراءة في الدورة القادمة." }));
     }
     return h("div", { class: "round__done" },
-      icon("check", 40),
+      icon("st-ok", 28, "round__ok"),
       c.current_read_by && h("p", { class: "round__by" }, `تمت القراءة بواسطة ${c.current_read_by}`,
-        c.current_read_at && h("span", { class: "round__by-at", text: Fmt.dateTime(c.current_read_at) })),
-      h("p", {}, "قراءة الدورة الحالية: ", h("strong", { text: Fmt.num(c.current_value) })),
-      h("p", {}, "الفاتورة: ", h("strong", { text: Fmt.money(c.current_invoice) })),
-      c.current_locked && h("p", { class: "muted", text: "أُرسلت الرسالة إلى المشترك، وأصبح التعديل متاحاً للمدير فقط." }));
+        c.current_read_at && h("span", { class: "round__by-at num", text: Fmt.dateTime(c.current_read_at) })),
+      h("p", {}, "قراءة الدورة الحالية: ", n(Fmt.num(c.current_value))),
+      h("p", {}, "الفاتورة: ", n(Fmt.money(c.current_invoice))),
+      c.current_locked && h("p", { class: "round__muted", text: "أُرسلت الرسالة إلى المشترك، وأصبح التعديل متاحاً للمدير فقط." }));
+  }
+
+  #clear() {
+    this.#pad.set("");
+    this.#win?.element.focus({ preventScroll: true });
   }
 
   #update() {
     const c = this.#c;
-    if (!c || this.#isRead(c)) {
-      if (this.#display) mount(this.#display, h("span", { class: "round__value is-empty", text: c ? Fmt.num(this.#opening ? c.initial_reading : c.current_value) : "" }));
-      return;
-    }
+    if (!c || this.#isRead(c) || !this.#win) return;
     const raw = this.#pad.value;
-    mount(this.#display, h("span", { class: `round__value ${raw ? "" : "is-empty"}`, text: raw || "—" }));
+    if (raw && this.#flash) { this.#flash = null; this.#drawNote(); }
+    this.#odd = null;
+    let warn = false;
     mount(this.#bill);
-    mount(this.#warn);
-    if (!raw || raw === ".") return;
+    if (this.#app.store.writable) mount(this.#warn);
+    const finish = () => { this.#win.set(raw, { warn }); this.#drawActions(false); };
+    if (!raw || raw === ".") return finish();
     // الجولة الافتتاحية: بدون فاتورة ولا مقارنة بالقراءة القديمة (ممكن تكون غلط)
     if (this.#opening) {
       const diff = Number(raw) - Number(c.initial_reading);
       if (Number(c.initial_reading) > 0 && diff !== 0) {
-        mount(this.#bill, h("div", { class: "bill-line" }, h("span", { text: "الفرق عن القراءة المسجّلة سابقاً" }), h("strong", { text: `\u2066${diff > 0 ? "+" : ""}${Fmt.num(Math.round(diff * 1000) / 1000)}\u2069 كيلو` })));
+        mount(this.#bill, h("span", {}, "الفرق عن المسجّلة سابقاً ", n(`${diff > 0 ? "+" : ""}${Fmt.num(Math.round(diff * 1000) / 1000)} kWh`)));
       }
-      return;
+      return finish();
     }
     const value = Number(raw);
     const s = this.#app.store.state.settings;
     const prev = Number(c.prev_value);
     // أثناء الكتابة: «8» من قراءة سابقة 74 لسا رقم ناقص، مش قراءة أقل. التحذير بيطلع لما يكتمل عدد الخانات
-    // (الحفظ نفسه بيرفض الأقل من السابقة بكل الأحوال)
-    if (value < prev && intDigits(raw) < intDigits(prev)) return;
-    const lower = value < prev;
-    const b = Billing.preview({
-      value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s),
-      ...Billing.minArgs(s),
-    });
-    if (!lower || this.#meterChange) {
-      // الحساب قدّامه: الحالية − السابقة = الاستهلاك، × سعر الكيلو = المبلغ
-      // ⁦…⁩ = عزل من اليسار لليمين عشان المعادلة ما تنقلب بالعربي
-      const eq = this.#meterChange ? `\u2066${Fmt.num(b.consumption)}\u2069 كيلو (عداد جديد)` : `\u2066${Fmt.num(value)} − ${Fmt.num(prev)} = ${Fmt.num(b.consumption)}\u2069 كيلو`;
-      mount(this.#bill,
-        h("div", { class: "bill-line" }, h("span", { text: "الاستهلاك" }), h("strong", { text: eq })),
-        h("div", { class: "bill-line" }, h("span", { text: `سعر الكيلو ${Fmt.num(Billing.priceFor(c, s))} ₪` }), h("span", { text: Fmt.money(b.actual) })),
-        b.minApplied && h("div", { class: "bill-line bill-line--min" },
-          h("span", { text: `استهلاك ${Fmt.num(s.min_kwh)} كيلو أو أقل: يُطبَّق الحد الأدنى` }), h("span", { text: Fmt.money(b.min) })),
-        h("div", { class: "bill-line bill-line--total" }, h("span", { text: "المبلغ المستحق" }), h("strong", { text: Fmt.money(b.final) })));
+    // (الحفظ نفسه بيرفض الأقل من السابقة إلا بسبب)
+    if (value < prev && intDigits(raw) < intDigits(prev)) return finish();
+    const price = Billing.priceFor(c, s);
+    const b = Billing.preview({ value, previous: prev, meterChange: false, price, ...Billing.minArgs(s) });
+    if (value < prev) {
+      // التنبيه بيحلّ محل المعاينة (G3)، والسبب بينطلب بحوار عند الحفظ
+      warn = true;
+      mount(this.#warn, this.#alert(`أقل من السابقة (${Fmt.num(prev)}). يُطلب السبب عند الحفظ.`, "danger"));
+      return finish();
     }
-    if (lower) {
-      const t = toggle("meter_change", this.#meterChange, "استبدال عداد / تصحيح");
-      t.querySelector("input").addEventListener("change", (e) => { this.#meterChange = e.target.checked; this.#update(); });
-      this.#warn.append(h("div", { class: "alert alert--danger" },
-        h("p", { text: `القراءة أقل من السابقة (${Fmt.num(prev)}). لا تُقبل إلا في حال استبدال العداد أو التصحيح.` }), t));
-      if (this.#meterChange) {
-        const reason = h("textarea", { class: "input", value: this.#reason, attrs: { rows: 2, placeholder: "السبب (مطلوب)" } });
-        reason.addEventListener("input", () => { this.#reason = reason.value; });
-        this.#warn.append(reason);
-      }
+    const odd = this.#oddConsumption(c, b.consumption);
+    if (odd) {
+      warn = true;
+      this.#odd = odd;
+      mount(this.#warn, this.#alert(odd.short, "warn"));
+      return finish();
     }
-    const odd = !lower && this.#oddConsumption(c, b.consumption);
-    if (odd) this.#warn.append(h("div", { class: "alert alert--warn alert--icon" }, icon("alert", 18), h("span", { text: odd })));
+    // المعاينة: الاستهلاك (× سعر الكيلو) والمبلغ
+    mount(this.#bill,
+      h("span", { class: "round__use" }, "الاستهلاك ", h("bdi", { class: "num" }, h("b", { text: Fmt.num(b.consumption) }), ` kWh × ${Fmt.num(price)} ₪`)),
+      h("span", { class: "round__amount" }, b.minApplied ? "الحد الأدنى " : "المبلغ ", n(Fmt.money(b.final))));
+    finish();
   }
 
   /** استهلاك غريب: أكثر من X أضعاف المعدّل، أو رقم كبير جداً لزبون بدون سجل */
@@ -255,12 +318,32 @@ export class RoundView {
     const s = this.#app.store.state.settings;
     const avg = Number(c.avg_consumption);
     if (avg > 0 && consumption > avg * Number(s.abnormal_factor ?? 3)) {
-      return `استهلاك غير معتاد: ${Fmt.num(consumption)} كيلو، أي أكثر من ${Fmt.num(s.abnormal_factor)} أضعاف المتوسط (${Fmt.num(Math.round(avg * 10) / 10)}). يُرجى التحقق من القراءة.`;
+      return { short: `استهلاك غير معتاد: ${Fmt.num(consumption)} kWh (المتوسط ${Fmt.num(Math.round(avg * 10) / 10)})` };
     }
     if (!(avg > 0) && consumption > HUGE_KWH) {
-      return `استهلاك مرتفع جداً: ${Fmt.num(consumption)} كيلو. يُرجى التحقق من إدخال الرقم الظاهر على العداد، ومن صحة القراءة السابقة.`;
+      return { short: `استهلاك مرتفع جداً: ${Fmt.num(consumption)} kWh. تحقّق من الرقم` };
     }
     return null;
+  }
+
+  /** القراءة أقل من السابقة: حوار يطلب السبب (إلزامي) ويبيّن الفاتورة على عداد جديد */
+  async #askReason(c, value) {
+    const s = this.#app.store.state.settings;
+    const b = Billing.preview({ value, previous: Number(c.prev_value), meterChange: true, price: Billing.priceFor(c, s), ...Billing.minArgs(s) });
+    let m;
+    const reason = h("textarea", { class: "input", name: "reason", attrs: { rows: 2, placeholder: "مثال: استبدال العداد" } });
+    const err = h("p", { class: "field__error", attrs: { role: "alert" } });
+    const ok = () => { const v = reason.value.trim(); if (!v) { err.textContent = "يُرجى كتابة السبب"; reason.focus(); return; } m.close(v); };
+    m = new Modal({ title: "القراءة أقل من السابقة", size: "sm",
+      body: h("div", { class: "stack" },
+        h("p", {}, "القراءة ", n(Fmt.num(value)), " أقل من السابقة ", n(Fmt.num(c.prev_value)), ". لا تُقبل إلا عند استبدال العداد أو تصحيح القراءة."),
+        h("p", { class: "muted" }, "تُحتسب على عداد جديد: ", n(`${Fmt.num(b.consumption)} kWh`), "، والمبلغ ", n(Fmt.money(b.final)), "."),
+        h("label", { class: "field" }, h("span", { class: "field__label", text: "السبب (مطلوب)" }), reason, err)),
+      footer: [
+        h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(null) } }),
+        h("button", { class: "btn btn--primary", type: "button", text: "حفظ مع السبب", on: { click: ok } }),
+      ] });
+    return m.open();
   }
 
   async #save() {
@@ -268,19 +351,26 @@ export class RoundView {
     const c = this.#c;
     if (!c || this.#isRead(c) || !store.writable) return;
     const raw = this.#pad.value;
-    if (!raw || raw === ".") { Toast.error("يُرجى إدخال القراءة"); return; }
+    if (!raw || raw === ".") {
+      mount(this.#warn, this.#alert("يُرجى إدخال القراءة", "danger"));
+      this.#win.set(raw, { warn: true });
+      this.#win.element.focus({ preventScroll: true });
+      return;
+    }
     const value = Number(raw);
     if (this.#opening) { await this.#saveOpening(c, value); return; }
     const prev = Number(c.prev_value);
-    if (value < prev && !this.#meterChange) { Toast.error("القراءة أقل من القراءة السابقة"); return; }
-    if (this.#meterChange && !this.#reason.trim()) { Toast.error("يُرجى إدخال سبب الاستبدال / التصحيح"); return; }
+    this.#meterChange = false;
+    this.#reason = "";
+    if (value < prev) {
+      const why = await this.#askReason(c, value);
+      if (!why) { this.#win.element.focus({ preventScroll: true }); return; }
+      this.#meterChange = true;
+      this.#reason = why;
+    }
     const s = store.state.settings;
     const b = Billing.preview({ value, previous: prev, meterChange: this.#meterChange, price: Billing.priceFor(c, s), ...Billing.minArgs(s) });
-    const odd = !this.#meterChange && this.#oddConsumption(c, b.consumption);
-    if (odd) {
-      const ok = await Modal.confirm({ title: "تأكيد القراءة", text: `${odd} القراءة الحالية: ${Fmt.num(value)}، والمبلغ المستحق ${Fmt.money(b.final)}.`, confirmText: "تأكيد وحفظ" });
-      if (!ok) return;
-    }
+    // استهلاك غير معتاد: التنبيه ظاهر داخل الصفحة وزر الحفظ صار «تأكيد وحفظ»، فالضغط هو التأكيد
     // قبل الحفظ (مع إنترنت): يمكن موظف ثاني قرأ نفس المشترك هلأ
     if (await this.#alreadyRead(c, value, store.state.cycle.id)) return;
     const id = uuid();
@@ -290,8 +380,7 @@ export class RoundView {
     });
     store.patchCustomer(c.id, { read_this_cycle: true, current_value: value, current_invoice: b.final, last_value: value, balance: Number(c.balance) + b.final });
     navigator.vibrate?.(20);
-    Toast.show(`تم الحفظ · ${c.name}: ${Fmt.num(value)} · ${Fmt.money(b.final)}`, { type: "ok", timeout: 1800 });
-    this.#next();
+    this.#saved(c, raw);
   }
 
   /** قراءة افتتاحية: نفس فحص التكرار، وبتنحفظ بصندوق الصادر (بتشتغل بدون نت) */
@@ -304,7 +393,14 @@ export class RoundView {
       args: { p_customer: c.id, p_value: value } });
     store.patchCustomer(c.id, { initial_reading: value, prev_value: value, opening_read_at: new Date().toISOString(), opening_read_by_name: by });
     navigator.vibrate?.(20);
-    Toast.show(`تم الحفظ · ${c.name}: ${Fmt.num(value)}`, { type: "ok", timeout: 1800 });
+    this.#saved(c, String(value));
+  }
+
+  /** التأكيد الضمني (G3 2-ج): التقدّم بيزيد، وسطر «حُفظت…» مكان المعاينة للمشترك الجديد، بلا إشعار عائم */
+  #saved(c, raw) {
+    const offline = navigator.onLine === false || this.#app.store.state.online === false;
+    this.#flash = offline ? `حُفظت على الجهاز: ${c.name}` : `حُفظت قراءة: ${c.name}`;
+    this.#rollFrom = raw;
     this.#next();
   }
 
@@ -326,17 +422,19 @@ export class RoundView {
   #next() {
     const { store } = this.#app;
     // التالي اللي لسا ما انقرا (بالترتيب)، وإذا خلصوا الكل: التالي مباشرة
-    const n = this.#order.length;
-    for (let k = 1; k <= n; k++) {
-      const i = (this.#index + k) % n;
-      if (!this.#onlyUnread || !this.#isRead(store.customer(this.#order[i].id))) { this.#go(i); return; }
+    const count = this.#order.length;
+    for (let k = 1; k <= count; k++) {
+      const i = (this.#index + k) % count;
+      if (!this.#onlyUnread || !this.#isRead(store.customer(this.#order[i].id))) { this.#go(i, true); return; }
     }
-    Toast.show(this.#opening ? "اكتملت جميع القراءات الافتتاحية" : "اكتملت جميع قراءات الدورة الحالية", { type: "ok" });
+    // اكتملت الجولة: السطر نفسه بيقول هيك (مع العدد)
+    this.#flash = `${this.#opening ? "اكتملت جميع القراءات الافتتاحية" : "اكتملت جولة القراءات"} (${count} من ${count})`;
     this.#render();
   }
 
-  #go(i) {
+  #go(i, keepFlash = false) {
     if (i < 0 || i >= this.#order.length) return;
+    if (!keepFlash) this.#flash = null;
     this.#index = i;
     history.replaceState(null, "", `#/round/${this.#order[i].id}`);
     this.#render();
@@ -361,20 +459,22 @@ export class RoundView {
   #openList() {
     const { store } = this.#app;
     const list = h("ul", { class: "pick-list" });
-    const search = h("input", { class: "input", attrs: { type: "search", placeholder: "الاسم أو رقم الهوية أو العداد" } });
+    const search = h("input", { class: "input", attrs: { type: "search", placeholder: "الاسم أو رقم الهوية أو العداد", "aria-label": "بحث في المشتركين" } });
     const onlyUnread = toggle("only", this.#onlyUnread, "الانتقال بزر «التالي» إلى غير المقروءين فقط");
     let modal;
     const draw = () => {
       const rows = smartFilter(this.#order.map((x) => store.customer(x.id) ?? x), search.value);
       mount(list, rows.slice(0, 200).map((c) => h("li", {},
-        h("button", { class: "pick-list__btn", on: { click: () => { modal.close(); this.#go(this.#order.findIndex((o) => o.id === c.id)); } } },
-          h("span", { class: "muted", text: c.account_no ? `#${c.account_no}` : "مؤقت" }), h("strong", { text: c.name }),
-          h("span", { class: this.#isRead(c) ? "text-ok" : "muted", text: this.#isRead(c) ? Fmt.num(this.#opening ? c.initial_reading : c.current_value) : "لم تتم" }, this.#isRead(c) && icon("check", 16))))));
+        h("button", { class: "pick-list__btn", type: "button", on: { click: () => { modal.close(); this.#go(this.#order.findIndex((o) => o.id === c.id)); } } },
+          h("span", { class: "muted num", text: c.account_no ? `#${c.account_no}` : "مؤقت" }), h("strong", { text: c.name }),
+          h("span", { class: this.#isRead(c) ? "text-ok" : "muted" }, this.#isRead(c) ? [h("span", { class: "num", text: Fmt.num(this.#opening ? c.initial_reading : c.current_value) }), icon("st-ok", 16)] : "لم تتم")))));
     };
     search.addEventListener("input", draw);
     onlyUnread.querySelector("input").addEventListener("change", (e) => { this.#onlyUnread = e.target.checked; });
     draw();
-    modal = new Modal({ title: "المشتركون في الجولة", body: h("div", { class: "stack" }, search, onlyUnread, list) });
+    const finish = this.#opening && store.isAdmin && h("button", { class: "btn btn--outline", type: "button", on: { click: () => { modal.close(); finishOpening(this.#app); } } },
+      icon("check", 18), h("span", { text: "إنهاء الجولة الافتتاحية" }));
+    modal = new Modal({ title: "المشتركون في الجولة", body: h("div", { class: "stack" }, search, onlyUnread, finish, list) });
     modal.open();
   }
 

@@ -1,6 +1,8 @@
 /* الهيكل للأجهزة الثلاثة (G4 §4–§5، G3 2-أ)
    جوال < 600 (أو أفقي أقل من 500 ارتفاعاً) · آيباد عمودي 600–1023 (شريط ضيق 88) · عريض ≥ 1024 (قائمة 264) */
 @layer layout {
+  /* العنصر اللي بياخد التركيز أو بينعرض ما بيختفي تحت الشريط العلوي أو السفلي الثابتين (WCAG 2.4.11) */
+  html { scroll-padding-top: calc(var(--top-h) + var(--safe-t) + var(--s2)); scroll-padding-bottom: calc(var(--nav-h) + var(--safe-b) + var(--notice-h, 0px) + var(--s2)); }
   .shell { min-height: 100vh; min-height: 100dvh; }
   .shell__content { min-width: 0; }
   .sidebar, .rail { display: none; }
@@ -68,7 +70,7 @@
 
   /* المحتوى */
   .main {
-    padding: var(--s3) var(--page-x) calc(var(--nav-h) + var(--safe-b) + var(--s5));
+    padding: var(--s3) var(--page-x) calc(var(--nav-h) + var(--safe-b) + var(--notice-h, 0px) + var(--s5));
     max-width: 1400px; margin: 0 auto; overflow-x: clip;
   }
   .page { display: grid; gap: var(--s4); min-width: 0; }
@@ -92,6 +94,7 @@
 
   /* ---------- آيباد عمودي: شريط ضيق 88 ---------- */
   @media (min-width: 600px) and (min-height: 500px) {
+    html { scroll-padding-bottom: calc(var(--notice-h, 0px) + var(--s5)); }
     .shell { display: grid; grid-template-columns: 88px minmax(0, 1fr); }
     .bottombar { display: none; }
     .rail {
@@ -110,7 +113,7 @@
     .rail__link:focus-visible { outline-offset: -3px; }
     .topbar .brand-frame { display: none; }
     .page-head__title { font-size: 24px; line-height: 36px; }
-    .main { padding-bottom: var(--s6); }
+    .main { padding-bottom: calc(var(--s6) + var(--notice-h, 0px)); }
   }
 
   /* ---------- عريض ≥ 1024: القائمة الجانبية الكاملة ---------- */
@@ -148,7 +151,7 @@
     .topbar__who { display: grid; font-size: 14px; line-height: 1.3; color: var(--ink-2); text-align: start; }
     .topbar__who strong { color: var(--ink); font-size: 16px; }
     .page-head { display: none; }
-    .main { padding: var(--s5) var(--page-x) var(--s7); }
+    .main { padding: var(--s5) var(--page-x) calc(var(--s7) + var(--notice-h, 0px)); }
   }
   /* آيباد أفقي (لمس): قائمة 240 وأهداف 48 */
   @media (min-width: 1024px) and (min-height: 500px) and (pointer: coarse) {

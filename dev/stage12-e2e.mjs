@@ -79,7 +79,7 @@ await p.waitForSelector(".round__panel");
 await p.selectOption(".round__panel", "1");
 await p.waitForTimeout(300);
 check((await p.textContent(".round__name")).includes("باسل"), "أول مشترك بالطبلون: باسل");
-check((await p.textContent(".round__progress-row")).includes("0/2"), "التقدم محسوب على الطبلون (0/2)");
+check((await p.textContent(".round__progress-row")).includes("0 / 2"), "التقدم محسوب على الطبلون (0 / 2)");
 await p.screenshot({ path: `${OUT}stage12-3-round-panel.png` });
 
 // ---------- موظف ثاني قرأ باسل قبل ما المدير يحفظ ----------

@@ -116,9 +116,11 @@ await p.waitForTimeout(300);
 // ليلى: قراءة أقل من السابقة → تحذير
 await typeOnPad(p, "40");
 await shot(p, "round-lower-warning");
-await p.click('.round__warn .toggle');
-await p.fill(".round__warn textarea", "تبديل عداد");
+// التنبيه بيحلّ محل المعاينة، والسبب بينطلب بحوار عند الحفظ (G3 2-ج)
 await p.click(".round__save");
+await p.waitForSelector(".modal.is-open textarea");
+await p.fill(".modal.is-open textarea", "تبديل عداد");
+await p.click(".modal.is-open .modal__foot .btn--primary");
 await p.waitForTimeout(300);
 await typeOnPad(p, "2290");
 await p.click(".round__save");

@@ -63,7 +63,11 @@ export class Notices {
     Notices.#region.append(n.el);
     Notices.#draw(n);
     requestAnimationFrame(() => n.el.classList.add("is-in"));
+    // مساحة الإشعار الظاهر: المحتوى والعنصر المركّز ما بيختفوا تحته (scroll-padding، WCAG 2.4.11)
+    Notices.#reserve(n.el.offsetHeight);
   }
+
+  static #reserve(px) { document.documentElement.style.setProperty("--notice-h", `${Math.round(px)}px`); }
 
   static #draw(n) {
     const err = n.type === "error";
@@ -94,7 +98,7 @@ export class Notices {
     setTimeout(() => {
       n.el.remove();
       const next = Notices.#queue.shift();
-      if (next) Notices.#present(next);
+      if (next) Notices.#present(next); else Notices.#reserve(0);
     }, 160);
   }
 
@@ -158,13 +162,17 @@ export class Modal {
   close(value = null) {
     if (this.#closed) return;
     this.#closed = true;
+    // الإغلاق فوراً (الصفحة بترجع تفاعلية وما بتضل خاملة)، والحوار بيضل مرسوم لحركة الخروج بس
+    const a = document.activeElement;
+    const restore = !a || a === document.body || this.#el.contains(a);
+    this.#el.classList.add("is-closing");
     this.#el.classList.remove("is-open");
+    if (this.#el.open) this.#el.close?.();
+    if (restore && this.#opener?.isConnected && !document.querySelector("dialog.modal[open]")) this.#opener.focus({ preventScroll: true });
+    Notices.reparent();
     setTimeout(() => {
-      if (this.#el.open) this.#el.close?.();
       this.#el.remove();
       if (!document.querySelector("dialog.modal[open]")) document.body.classList.remove("has-modal");
-      Notices.reparent();
-      if (this.#opener?.isConnected && !document.querySelector("dialog.modal[open]")) this.#opener.focus({ preventScroll: true });
     }, 160);
     this.#onClose?.(value);
     this.#resolve?.(value);
@@ -274,15 +282,18 @@ export class NumPad {
   constructor({ onChange, onEnter = null, maxDecimals = 2 }) {
     this.#onChange = onChange;
     this.#maxDecimals = maxDecimals;
+    // شبكة 3×4 بترتيب الهاتف (LTR ثابت)، مفتاح 48 (قرار المالك) وفجوة 8، والحذف بأيقونة و aria-label «حذف»
     const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"];
     this.#el = h("div", { class: "numpad", attrs: { role: "group", "aria-label": "لوحة الأرقام" } },
       keys.map((k) => h("button", {
         class: `numpad__key ${k === "⌫" ? "numpad__key--del" : ""}`, type: "button",
-        attrs: { "aria-label": k === "⌫" ? "مسح" : k },
+        attrs: { "aria-label": k === "⌫" ? "حذف" : k },
         on: { click: () => this.press(k) },
-      }, k === "⌫" ? icon("backspace", 26) : k)));
+      }, k === "⌫" ? icon("g-bs", 24) : k)));
     this.#keyHandler = (e) => {
       if (e.target.closest?.("input, textarea, select") || document.querySelector(".modal")) return;
+      // Enter على زر أو رابط مركّز = ضغطه هو، مش «حفظ»
+      if (e.key === "Enter" && e.target.closest?.("button, a")) return;
       if (/^[0-9]$/.test(e.key)) this.press(e.key);
       else if (e.key === "." || e.key === ",") this.press(".");
       else if (e.key === "Backspace") this.press("⌫");
@@ -347,6 +358,21 @@ export function complianceMark(key, { withLabel = true } = {}) {
 }
 
 export const METHODS = { cash: "نقدي", jawwal_pay: "جوال باي", palpay: "بال باي" };
+
+/** شارة حالة بلا حاوية ملوّنة (G4 §4): أيقونة 14–16 + نص بلون الحالة، فالحالة ما بتنقل باللون وحده */
+const STATUS_MARK = {
+  unread: ["st-un", "لم تتم القراءة"],
+  read: ["st-ok", "تمت القراءة"],
+  paid: ["st-ok", "مسدَّد"],
+  partial: ["st-pt", "مسدَّد جزئياً"],
+  late: ["st-lt", "متأخر عن السداد"],
+  cut: ["st-cut", "مفصول"],
+  pending: ["g-sync", "بانتظار المزامنة"],
+};
+export function statusMark(kind) {
+  const [ic, label] = STATUS_MARK[kind] ?? STATUS_MARK.unread;
+  return h("span", { class: `status status--${kind}` }, icon(ic, 16), h("span", { text: label }));
+}
 
 export function badge(text, cls = "") {
   return h("span", { class: `badge badge--${cls}`, text });

@@ -61,7 +61,7 @@ await p.fill('.modal.is-open input[aria-label="اسم الشركة للتأكي�
 await p.screenshot({ path: `${OUT}stage13-1-reset.png` });
 await Promise.all([p.waitForEvent("download", { timeout: 20000 }).catch(() => null), p.click(".modal.is-open .modal__foot .btn--danger")]);
 await p.waitForSelector(".round__intro", { timeout: 20000 });
-check((await p.textContent(".round__progress-row")).includes("الجولة الافتتاحية") && (await p.textContent(".round__progress-row")).includes("0/3"), "انتقل لجولة القراءات الافتتاحية (0/3)");
+check((await p.textContent(".round__progress-row")).includes("الجولة الافتتاحية") && (await p.textContent(".round__progress-row")).includes("0 / 3"), "انتقل لجولة القراءات الافتتاحية (0/3)");
 check(!(await p.$(".round__bill .bill-line--total")), "ما في فاتورة بالجولة الافتتاحية");
 check((await p.textContent(".round__prev")).includes("500"), "القراءة القديمة (الغلط) ظاهرة للمقارنة");
 await p.screenshot({ path: `${OUT}stage13-2-opening.png` });

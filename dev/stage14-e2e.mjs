@@ -87,7 +87,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { 
   await p.click('.numpad__key[aria-label="8"]');
   check(!(await p.locator(".round__warn .alert--danger").count()), `${tag}: «8» من 74 ما بيطلّع تحذير «أقل من السابقة» أثناء الكتابة`);
   check(await visibleAboveBar(p), `${tag}: زر الحفظ ظاهر بعد أول رقم`);
-  await p.click('.numpad__key[aria-label="مسح"]');
+  await p.click('.numpad__key[aria-label="حذف"]');
   for (const ch of "70") await p.click(`.numpad__key[aria-label="${ch}"]`);
   check(await p.locator(".round__warn .alert--danger").count() === 1, `${tag}: «70» من 74 بيطلّع التحذير`);
   check(await visibleAboveBar(p), `${tag}: زر الحفظ ظاهر مع التحذير`);
