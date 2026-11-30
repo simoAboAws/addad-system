@@ -39,6 +39,10 @@
     --sh-win: inset 0 3px 6px rgba(0, 0, 0, .55);
     --sh-cell: inset 0 8px 8px -6px #000, inset 0 -8px 8px -6px #000;
     --skeleton: var(--surf);
+    /* ورق ثابت أبيض حتى بالداكن: معاينة الشعار ورمز QR (لازم خلفية فاتحة للمسح) */
+    --paper: #FFFFFF;
+    --cam: #000000;
+    --on-paper: #52565E;
 
     /* الخطوط */
     --f-body: "Plex Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;

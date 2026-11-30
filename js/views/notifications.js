@@ -20,11 +20,11 @@ export class NotificationsView {
 
   constructor(app) {
     this.#app = app;
-    this.#body = h("div", {});
-    const tabs = h("div", { class: "tabs" }, [["notes", "الإشعارات"], ["audit", "سجل التدقيق"]].map(([id, label]) =>
-      h("button", { class: `tabs__btn ${id === this.#tab ? "is-active" : ""}`, text: label, on: { click: (e) => {
+    this.#body = h("div", { attrs: { role: "tabpanel" } });
+    const tabs = h("div", { class: "tabs", attrs: { role: "tablist" } }, [["notes", "الإشعارات"], ["audit", "سجل التدقيق"]].map(([id, label]) =>
+      h("button", { class: `tabs__btn ${id === this.#tab ? "is-active" : ""}`, text: label, attrs: { type: "button", role: "tab", "aria-selected": String(id === this.#tab) }, on: { click: (e) => {
         this.#tab = id;
-        tabs.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b === e.currentTarget));
+        tabs.querySelectorAll("button").forEach((b) => { b.classList.toggle("is-active", b === e.currentTarget); b.setAttribute("aria-selected", String(b === e.currentTarget)); });
         this.#load();
       } } })));
     this.#push = new PushClient(app.api);
