@@ -96,13 +96,15 @@ check(Number(r[0]?.price) === 0.5 && Number(r[0]?.final_amount) === 50, `الس�
 // ---------- حذف نهائي ----------
 await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, custId);
 await p.waitForSelector(".detail");
-await p.click(".detail >> text=حذف نهائي");
+await p.click('.detail .tabs__btn:has-text("البيانات")');
+await p.click('.detail .danger-zone button:has-text("حذف نهائي")');
 await p.waitForSelector(".modal.is-open");
 const del = '.modal.is-open .modal__foot .btn--danger';
-check(await p.isDisabled(del), "زر الحذف معطّل قبل كتابة الاسم");
-await p.fill('.modal.is-open input[aria-label="اسم المشترك للتأكيد"]', "مسجد");
-check(await p.isDisabled(del), "اسم ناقص: الزر لسا معطّل");
-await p.fill('.modal.is-open input[aria-label="اسم المشترك للتأكيد"]', "مسجد الحي");
+check(await p.isDisabled(del), "زر الحذف معطّل قبل كتابة رقم الحساب");
+const accNo = (await p.textContent(".modal.is-open .field__label .num")).trim();
+await p.fill('.modal.is-open input[aria-label="رقم الحساب للتأكيد"]', `${accNo}9`);
+check(await p.isDisabled(del), "رقم حساب غلط: الزر لسا معطّل");
+await p.fill('.modal.is-open input[aria-label="رقم الحساب للتأكيد"]', accNo);
 await p.screenshot({ path: `${OUT}stage8-2-delete.png` });
 await p.click(del);
 await p.waitForSelector(".modal", { state: "detached" });

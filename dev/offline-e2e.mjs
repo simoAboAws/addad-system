@@ -260,7 +260,7 @@ check((await S.p.$$(".outbox-item")).length === 0, "صندوق الموظف فا
 await S.p.evaluate((id) => { location.hash = `#/customer/${id}`; }, newId);
 await S.p.waitForSelector(".detail");
 await S.p.waitForTimeout(800);
-check((await S.p.textContent(".detail")).includes("رقم الحساب 5"), "بعد المزامنة: بيظهر رقم الحساب الرسمي");
+check((await S.p.textContent(".detail__meta")).includes("حساب 5"), "بعد المزامنة: بيظهر رقم الحساب الرسمي");
 await S.p.screenshot({ path: `${OUT}offline-10-new-customer-synced.png` });
 // نفس المشترك مرة ثانية للسيرفر (جهاز ثاني عنده نفس العملية): ما بيتكرر
 const again = await call("/rest/v1/rpc/save_customer", bossTok, { p: { new_id: newId, name: "سامر خليل", national_id: "401234567" } });

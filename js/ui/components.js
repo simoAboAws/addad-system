@@ -227,6 +227,42 @@ export class Modal {
     return m.open();
   }
 
+  /**
+   * حوار خطر بكتابة قيمة للتأكيد (G3 3-ب، G4 «حوار الخطر»): قائمة ما سيحدث، حقل التأكيد، «إلغاء» (التركيز الأولي)
+   * وزر الخطر معطّل مع سببه لحد التطابق. run() بيرجع { error } فالخطأ بيظهر داخل الحوار.
+   */
+  static typeToConfirm({ title, lines = [], expect, label, inputLabel, why, confirmText, run, numeric = true }) {
+    let m;
+    const err = h("p", { class: "field__error", attrs: { role: "alert" } });
+    const input = h("input", { class: "input num", attrs: { type: "text", autocomplete: "off", "aria-label": inputLabel, inputmode: numeric ? "numeric" : null, dir: numeric ? "ltr" : null } });
+    const whyEl = h("p", { class: "danger-dialog__why", text: why });
+    const go = h("button", { class: "btn btn--danger", type: "button", disabled: true, text: confirmText, attrs: { "aria-describedby": null } });
+    const cancel = h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(null) } });
+    const norm = (v) => Fmt.digits(String(v)).trim();
+    input.addEventListener("input", () => {
+      const ok = norm(input.value) === norm(expect);
+      go.disabled = !ok;
+      whyEl.hidden = ok;
+      err.textContent = "";
+    });
+    go.addEventListener("click", () => busy(go, async () => {
+      const r = await run();
+      if (r?.error) { err.textContent = r.error; return; }
+      m.close(r ?? true);
+    }));
+    m = new Modal({
+      title, size: "sm", alert: true,
+      body: h("div", { class: "danger-dialog" },
+        h("ul", { class: "danger-dialog__list" }, lines.filter(Boolean).map((l) => h("li", {}, l))),
+        h("label", { class: "field" }, h("span", { class: "field__label" }, label), input),
+        err),
+      footer: [cancel, h("div", { class: "danger-dialog__go" }, go, whyEl)],
+    });
+    m.element.querySelector(".modal__foot")?.classList.add("modal__foot--stack");
+    m.focusFirst(cancel);
+    return m.open();
+  }
+
   /** نافذة بسؤال نصي (مثلاً سبب إجباري) */
   static prompt({ title, label, placeholder = "", required = true, confirmText = "حفظ", multiline = false }) {
     let m;

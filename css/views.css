@@ -327,3 +327,121 @@
     .modal__foot:has(.pay-sheet__submit) { flex-direction: row-reverse; justify-content: flex-start; }
   }
 }
+
+@layer views {
+  /* ============================================================
+     تفاصيل المشترك (G3 2-هـ، G4 §4): أساسيان مملوءان، ثانوي بأيقونة واسم، «خيارات أخرى» بإطار رفيع،
+     التبويبات، ومنطقة الخطر آخر «البيانات» بإطار أحمر بلا تعبئة
+     ============================================================ */
+  .detail { display: grid; gap: 0; min-width: 0; }
+  .detail__back {
+    justify-self: start; display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap-min); margin-top: calc(var(--s2) * -1);
+    padding: 0 var(--s1) 0 0; border: 0; background: transparent; color: var(--ink-2); font-size: 15px; font-weight: 700; cursor: pointer;
+  }
+  .detail__head { display: grid; gap: 2px; }
+  .detail__name { font: 700 22px/32px var(--f-head); min-width: 0; overflow-wrap: anywhere; }
+  .detail__name:focus { outline: none; }
+  .detail__meta { font-size: 14px; color: var(--ink-2); }
+  .detail__status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s1); min-height: 24px; }
+  .detail__status .btn { min-height: var(--tap-min); }
+
+  .balance-card { margin-top: var(--s3); padding-top: 6px; border-top: 2px solid var(--ink); display: grid; gap: 2px; }
+  .balance-card__label { font-size: 14px; color: var(--ink-2); }
+  .balance-card__value { font: 700 36px/44px var(--f-head); }
+  .balance-card__value.due--credit { font-size: 28px; line-height: 40px; }
+  .balance-card__meta { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); font-size: 14px; color: var(--ink-2); }
+  .balance-card__meta:empty { display: none; }
+  .balance-card .text-danger { color: var(--alert); font-weight: 700; }
+  .detail__note { font-size: 14px; color: var(--ink); padding: var(--s1) 0 0; }
+
+  .detail__primary { display: flex; gap: var(--s2); margin-top: var(--s3); }
+  .detail__primary .btn { flex: 1; min-height: var(--tap); font-size: 17px; text-decoration: none; }
+  .detail__secondary { display: flex; margin-top: var(--s2); border-block: 1px solid var(--hair); }
+  .detail__secondary:empty { display: none; }
+  .detail__sec {
+    flex: 1; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border: 0; background: transparent; color: var(--ink); font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; text-align: center;
+  }
+  .detail__sec:hover { background: var(--surf); }
+  .detail__sec:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .detail__more { width: 100%; justify-content: flex-start; margin-top: var(--s2); min-height: var(--tap-min); border: 1px solid var(--line); font-size: 15px; }
+  .detail__more[aria-expanded="true"] { border-color: var(--ink); }
+  .detail__menu { border-top: 0; margin: 0; }
+  .detail__menu[hidden] { display: none; }
+  .detail__menu .menu-item { min-height: var(--tap); }
+
+  .tabs { display: flex; gap: 0; margin-top: var(--s4); border-bottom: 1px solid var(--hair); }
+  .tabs__btn {
+    flex: 1; min-height: var(--tap-min); padding: 0 var(--s2); border: 0; background: transparent; color: var(--ink-2);
+    font-size: 16px; font-weight: 400; cursor: pointer; margin: 0;
+  }
+  .tabs__btn[aria-selected="true"] { color: var(--ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--ink); }
+  .tabs__btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .detail__body { padding-top: var(--s2); min-width: 0; }
+  .detail__body .offline-note { background: var(--surf); border-radius: var(--r-ctl); color: var(--ink); }
+
+  /* الحركات */
+  .ledger { list-style: none; margin: 0; padding: 0; }
+  .ledger__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px var(--s3); align-items: center; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .ledger__info { display: grid; min-width: 0; }
+  .ledger__info strong { font-size: 15px; }
+  .ledger__info span { font-size: 14px; color: var(--ink-2); }
+  .ledger__amt { font: 700 16px/1.3 var(--f-head); color: var(--ink); white-space: nowrap; }
+  .ledger__amt.amount--credit { color: var(--ok); }
+  .ledger__bal { font-size: 14px; color: var(--ink-2); min-width: 64px; text-align: end; white-space: nowrap; }
+  .row-menu { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--s2); }
+  .ledger__row:has(.row-menu) { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+  .ledger__row .row-menu { grid-column: auto; }
+  .ledger__row:has(.row-menu__items) .row-menu { grid-column: 1 / -1; justify-content: flex-end; }
+  .row-menu__btn { width: var(--tap-min); height: var(--tap-min); color: var(--ink-2); }
+  .row-menu__btn[aria-expanded="true"] { color: var(--ink); background: var(--surf); }
+  .row-menu__items { display: flex; gap: var(--s2); }
+
+  /* القراءات */
+  .readings { list-style: none; margin: 0; padding: 0; }
+  .readings__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--s3); padding: 10px 0; border-bottom: 1px solid var(--hair); align-items: center; }
+  .readings__main, .readings__vals { display: grid; font-size: 14px; }
+  .readings__main .muted, .readings__vals .muted { color: var(--ink-2); }
+  .readings__vals > span:first-child { direction: ltr; unicode-bidi: isolate; text-align: end; font-variant-numeric: tabular-nums; }
+  .readings__bill { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+  .readings__bill strong { font-family: var(--f-head); }
+  .readings__edits { grid-column: 1 / -1; list-style: none; padding: var(--s2) var(--s3); margin: 0; background: var(--surf); border-radius: var(--r-ctl); font-size: 14px; display: grid; gap: 4px; }
+  .readings__row > .icon-btn { grid-column: 2; justify-self: end; width: var(--tap-min); height: var(--tap-min); }
+
+  /* البيانات */
+  .kv-list { margin: 0; font-size: 15px; }
+  .kv-list > div { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); min-height: var(--tap-min); border-bottom: 1px solid var(--hair); }
+  .kv-list dt { color: var(--ink-2); }
+  .kv-list dd { margin: 0; font-weight: 700; text-align: end; min-width: 0; overflow-wrap: anywhere; }
+  .detail__log { margin-top: var(--s4); }
+  .detail__log h3 { font: 700 15px/24px var(--f-head); color: var(--ink-2); }
+  .simple-list { list-style: none; margin: 0; padding: 0; }
+  .simple-list li { padding: var(--s2) 0; border-bottom: 1px solid var(--hair); font-size: 14px; }
+
+  .danger-zone { margin-top: var(--s5); padding-top: var(--s2); border-top: 2px solid var(--alert); }
+  .danger-zone h3 { display: flex; align-items: center; gap: 6px; font: 700 17px/1.5 var(--f-head); color: var(--alert); }
+  .danger-zone > p { font-size: 14px; color: var(--ink-2); }
+  .danger-zone__row { display: flex; align-items: center; gap: var(--s3); padding: 10px 0; border-bottom: 1px solid var(--hair); }
+  .danger-zone__row:last-child { border-bottom: 0; }
+  .danger-zone__row > div { flex: 1; min-width: 0; font-size: 14px; color: var(--ink-2); }
+  .danger-zone__row b { display: block; font-size: 16px; color: var(--ink); }
+  .danger-zone__row .btn { flex: none; min-height: var(--tap); }
+
+  /* حوار الخطر: «إلغاء» فوق، وزر الخطر معطّل مع سببه تحته */
+  .danger-dialog { display: grid; gap: var(--s3); }
+  .danger-dialog__list { margin: 0; padding: 0; list-style: none; font-size: 15px; color: var(--ink-2); display: grid; gap: 2px; }
+  .danger-dialog__list li::before { content: "– "; }
+  .danger-dialog__why { font-size: 14px; color: var(--ink-2); }
+  .danger-dialog__go { display: grid; gap: var(--s1); }
+  .modal__foot--stack { flex-direction: column; }
+  .modal__foot--stack .btn { width: 100%; }
+  .modal .modal__panel--sm:has(.danger-dialog) { max-width: 400px; }
+
+  /* لوحة التفاصيل جنب القائمة */
+  @media (min-width: 1024px) and (min-height: 500px) and (pointer: coarse), (min-width: 1440px) and (min-height: 500px) {
+    .detail-pane .detail__back { display: none; }
+  }
+  @media (min-width: 600px) and (min-height: 500px) {
+    .detail__name { font-size: 24px; line-height: 36px; }
+  }
+}

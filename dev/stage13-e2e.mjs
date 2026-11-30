@@ -107,6 +107,7 @@ check((await rpc(staffTok, "submit_opening_reading", { p_customer: ids["أمجد
 // ---------- المدير: تعديل قراءة البداية + الدين السابق ----------
 await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, ids["أمجد"]);
 await p.waitForSelector(".detail");
+await p.click(".detail >> text=خيارات أخرى");
 await p.click("text=تعديل قراءة البداية");
 await p.fill('.modal.is-open input[name="value"]', "313");
 await p.fill('.modal.is-open textarea[name="reason"]', "تصحيح بعد المراجعة");

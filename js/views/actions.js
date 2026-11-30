@@ -270,7 +270,7 @@ export async function discardTempCustomer(app, customerId) {
   const ok = await Modal.confirm({
     title: "حذف المشترك الجديد",
     text: `سيُحذف المشترك من هذا الجهاز${n > 1 ? ` مع ${n - 1} عملية مرتبطة به (قراءات ودفعات)` : ""}، ولن يصل إلى الخادم.`,
-    danger: true, confirmText: "حذف",
+    danger: true, confirmText: "حذف من هذا الجهاز",
   });
   if (!ok) return false;
   for (const it of outbox.pendingFor(customerId)) await outbox.discard(it.id);
@@ -328,16 +328,29 @@ export async function openEditReading(app, customer, reading) {
 // ---------- فصل / إعادة توصيل ----------
 export async function toggleConnection(app, customer) {
   const disconnect = customer.status !== "disconnected";
-  const note = await Modal.prompt({
-    title: disconnect ? `فصل ${customer.name}` : `إعادة توصيل ${customer.name}`,
-    label: disconnect ? "ملاحظة (مثال: عدم السداد لدورتين)" : "ملاحظة",
-    required: false, confirmText: disconnect ? "تأكيد الفصل" : "إعادة التوصيل",
-  });
+  let note;
+  if (disconnect) {
+    // فصل = إجراء خطِر (G3 3-ب): السؤال بالاسم، الأثر، ملاحظة، وزر يسمّي الفعل والهدف، والتركيز على «إلغاء»
+    let m;
+    const noteIn = h("textarea", { class: "input", name: "note", attrs: { rows: 2, placeholder: "مثال: عدم السداد لدورتين" } });
+    const cancel = h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(null) } });
+    m = new Modal({
+      title: `فصل ${customer.name}؟`, size: "sm", alert: true,
+      body: h("div", { class: "stack" },
+        h("p", { text: "تتوقف الخدمة عن المشترك حتى «إعادة توصيل»، ويظهر «مفصول» في القوائم والجولة." }),
+        field("ملاحظة (اختياري)", noteIn)),
+      footer: [cancel, h("button", { class: "btn btn--danger", type: "button", text: `فصل ${customer.name}`, on: { click: () => m.close(noteIn.value.trim()) } })],
+    });
+    m.focusFirst(cancel);
+    note = await m.open();
+  } else {
+    note = await Modal.prompt({ title: `إعادة توصيل ${customer.name}`, label: "ملاحظة (اختياري)", required: false, confirmText: "إعادة التوصيل" });
+  }
   if (note === null) return;
   try {
     await app.api.rpc("set_customer_status", { p_customer: customer.id, p_action: disconnect ? "disconnect" : "reconnect", p_note: note });
     await app.store.refreshCustomer(customer.id);
-    Toast.ok(disconnect ? "تم فصل المشترك" : "تمت إعادة التوصيل");
+    Toast.ok(disconnect ? `فُصل ${customer.name}` : `أُعيد توصيل ${customer.name}`);
   } catch (e) {
     Toast.error(e.message);
   }
