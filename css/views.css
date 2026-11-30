@@ -547,3 +547,42 @@
     .analysis__sum { display: none; }
   }
 }
+
+@layer views {
+  /* ============================================================
+     الدخول (G3 2-ز، G4): عمود واحد بعرض مقروء، الهوية فوق، خطأ واحد فوق الزر
+     ============================================================ */
+  .login { min-height: 100vh; min-height: 100dvh; display: grid; justify-items: center; padding: calc(var(--s6) + var(--safe-t)) var(--s5) calc(var(--s4) + var(--safe-b)); background: var(--bg); color: var(--ink); }
+  .login__col { width: min(400px, 100%); display: flex; flex-direction: column; }
+  .login__brand { display: flex; align-items: center; gap: var(--s3); }
+  .login__wordmark { font: 700 30px/1 var(--f-head); }
+  .login__company { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .brand-frame--72 { width: 72px; height: 72px; }
+  .login__company-name { font: 700 24px/1.4 var(--f-head); overflow-wrap: anywhere; }
+  .login__not { align-self: flex-start; min-height: var(--tap-min); padding-inline: 0; margin-top: calc(var(--s1) * -1); }
+  .login__title { margin-top: var(--s6); font: 700 22px/32px var(--f-head); }
+  .login__company + .login__title { margin-top: var(--s3); }
+  .login__form { display: grid; gap: var(--s3); margin-top: var(--s3); }
+  .login__pass { position: relative; }
+  .login__pass .input { padding-inline-end: 52px; }
+  .login__eye {
+    position: absolute; inset-block: 2px; inset-inline-end: 2px; width: var(--tap-min); display: grid; place-items: center;
+    border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink-2); cursor: pointer;
+  }
+  .login__eye:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  /* حقل كلمة المرور LTR: زر الإظهار بنهايته (يسار) */
+  .login__pass .input[dir="ltr"] { padding-inline-end: var(--s3); padding-left: 52px; }
+  .login__pass .login__eye { inset-inline-end: auto; left: 2px; }
+  .login__error { display: flex; gap: var(--s2); align-items: flex-start; font-size: 15px; font-weight: 700; color: var(--alert); }
+  .login__error .icon { margin-top: 3px; flex: none; }
+  .login__submit { width: 100%; min-height: var(--tap); font-size: 17px; margin-top: var(--s1); }
+  .login__why { font-size: 14px; color: var(--ink-2); }
+  .login__install { align-self: flex-start; margin-top: var(--s2); padding-inline: 0; }
+  .login__install .icon { display: none; }
+  .install-box[hidden] { display: none; }
+  .login__foot { margin-top: var(--s3); font-size: 14px; color: var(--ink-2); }
+  .login .signature { margin-top: auto; padding-top: var(--s5); }
+  @media (min-width: 600px) and (min-height: 500px) {
+    .login { align-content: center; }
+  }
+}
