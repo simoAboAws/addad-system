@@ -445,3 +445,105 @@
     .detail__name { font-size: 24px; line-height: 36px; }
   }
 }
+
+@layer views {
+  /* ============================================================
+     الرئيسية (G3 2-ب، G4 §5): سطر الدورة، «عمل اليوم» أولاً، ثم المؤشرات والتحليل
+     ============================================================ */
+  .dashboard { gap: var(--s3); max-width: 640px; }
+  .dash { display: grid; gap: var(--s5); min-width: 0; }
+  .dash__h { font: 700 15px/24px var(--f-head); color: var(--ink-2); margin: 0 0 var(--s1); }
+
+  .cycle-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+  .cycle-bar__title { flex: 1 1 auto; min-width: 0; font-size: 15px; color: var(--ink-2); }
+  .cycle-bar__actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .cycle-bar__actions .btn--text { min-height: var(--tap-min); padding-inline: var(--s1); }
+  .cycle-bar__note { flex-basis: 100%; font-size: 14px; color: var(--ink-2); }
+  .cycle-bar--empty, .cycle-bar--opening { display: grid; gap: var(--s2); padding-top: var(--s2); border-top: 2px solid var(--ink); }
+  .cycle-bar__heading { font: 700 19px/1.5 var(--f-head); color: var(--ink); }
+  .cycle-bar--empty p { color: var(--ink-2); }
+  .cycle-bar--empty .cycle-bar__actions .btn, .cycle-bar--opening .cycle-bar__actions .btn { min-height: var(--tap); }
+  .cycle-bar__progress { font-size: 15px; color: var(--ink-2); }
+  .cycle-bar__progress .num { color: var(--ink); font: 700 18px/1.3 var(--f-head); }
+
+  /* عمل اليوم: العدد كبيراً + التسمية + سهم */
+  .todo { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--ink); }
+  .todo > li { border-bottom: 1px solid var(--hair); }
+  .todo__item { display: flex; align-items: center; gap: var(--s3); min-height: 56px; color: var(--ink); text-decoration: none; }
+  .todo__item:hover { background: var(--surf); }
+  .todo__item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .todo__count { flex: none; width: 60px; font: 700 28px/1 var(--f-head); text-align: start; }
+  .todo__label { flex: 1; min-width: 0; font-size: 16px; }
+  .todo__chev { color: var(--ink-2); }
+  .todo__names { list-style: none; margin: 0; padding: 0 0 var(--s2); padding-inline-start: 72px; font-size: 15px; color: var(--ink-2); }
+  .todo__names li { display: flex; justify-content: space-between; gap: var(--s3); align-items: center; min-height: 32px; }
+  .todo__names a { color: var(--ink); text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo__names a:hover { text-decoration: underline; }
+  .todo__all a { min-height: var(--tap-min); display: flex; align-items: center; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+  .todo__empty { padding: var(--s3) 0; border-top: 2px solid var(--ink); font-size: 16px; }
+  .todo__synced { color: var(--ink-2); }
+  .todo__send { display: grid; gap: var(--s1); margin-top: var(--s3); }
+  .todo__send-btn { width: 100%; min-height: 56px; margin-top: var(--s3); flex-direction: column; gap: 0; line-height: 1.3; font-size: 17px; text-decoration: none; }
+  .todo__send .todo__send-btn { margin-top: 0; }
+  .todo__send-btn small { font-weight: 400; font-size: 14px; }
+  .todo__why { font-size: 14px; color: var(--ink-2); }
+
+  /* المؤشرات: رقم بطل على تدريج، والعلامة بلون mark */
+  .hero { border-top: 2px solid var(--ink); padding-top: var(--s2); }
+  .hero__label, .hero__line { font-size: 15px; color: var(--ink-2); }
+  .hero__line b { color: var(--ink); }
+  .hero__big { font: 700 36px/44px var(--f-head); color: var(--ink); }
+  .scale {
+    position: relative; height: 12px; margin: var(--s2) 0; border-bottom: 1px solid var(--line);
+    background: repeating-linear-gradient(to left, var(--line) 0 1px, transparent 1px 10%);
+  }
+  .scale__mark { position: absolute; top: -4px; bottom: -1px; width: 3px; margin-inline-start: -1px; background: var(--mark); }
+  .kpi-link {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l c" "v c" "s c"; align-items: center; column-gap: var(--s2);
+    margin-top: var(--s3); padding: var(--s2) 0; border-block: 1px solid var(--hair); color: var(--ink); text-decoration: none;
+  }
+  .kpi-link:hover { background: var(--surf); }
+  .kpi-link__label { grid-area: l; font-size: 15px; color: var(--ink-2); }
+  .kpi-link__value { grid-area: v; font: 700 22px/1.3 var(--f-head); }
+  .kpi-link__sub { grid-area: s; font-size: 14px; color: var(--ink-2); }
+  .kpi-link__chev { grid-area: c; color: var(--ink-2); }
+  .late-note { margin-top: var(--s2); font-size: 14px; color: var(--ink-2); }
+
+  /* التحليل */
+  .analysis { margin-top: var(--s3); }
+  .analysis__sum { display: flex; align-items: center; gap: 6px; min-height: var(--tap); font-weight: 700; border-top: 1px solid var(--hair); cursor: pointer; list-style: none; }
+  .analysis__sum::-webkit-details-marker { display: none; }
+  .analysis__chev { margin-inline-start: auto; transform: rotate(-90deg); transition: transform var(--d-in) var(--ease-std); }
+  .analysis[open] .analysis__chev { transform: rotate(90deg); }
+  .analysis .dash__h { margin-top: var(--s3); }
+  .analysis__empty { font-size: 15px; color: var(--ink-2); padding: var(--s2) 0; }
+  .chart { display: block; width: 100%; height: auto; max-height: 220px; border-bottom: 1px solid var(--line); }
+  .chart__grid { stroke: var(--hair); }
+  .chart__bar--due { fill: var(--line); }
+  .chart__bar--paid { fill: var(--ink); }
+  .chart__label { fill: var(--ink-2); font-size: 13px; font-family: var(--f-body); }
+  .legend { display: flex; gap: var(--s4); margin-top: 6px; font-size: 14px; color: var(--ink-2); }
+  .legend__item::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; vertical-align: -1px; }
+  .legend__item--due::before { background: var(--line); }
+  .legend__item--paid::before { background: var(--ink); }
+  .stack-bar { display: flex; height: 16px; gap: 2px; margin: var(--s2) 0; }
+  .stack-bar__seg--cash { background: var(--ink); }
+  .stack-bar__seg--jawwal_pay { background: var(--ink-2); }
+  .stack-bar__seg--palpay { background: var(--line); }
+  .dashboard .method-list { list-style: none; margin: 0; padding: 0; }
+  .dashboard .method-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: var(--s2); align-items: center; min-height: 32px; font-size: 15px; }
+  .dashboard .method-row__dot { width: 10px; height: 10px; border-radius: 0; }
+  .dashboard .method-row--cash .method-row__dot { background: var(--ink); }
+  .dashboard .method-row--jawwal_pay .method-row__dot { background: var(--ink-2); }
+  .dashboard .method-row--palpay .method-row__dot { background: var(--line); }
+  .dashboard .method-row .muted { color: var(--ink-2); }
+
+  /* عريض: عمل اليوم عمود 400 ثابت في البداية، والمؤشرات والتحليل في النهاية */
+  @media (min-width: 1024px) and (min-height: 500px) {
+    .dashboard { max-width: 1120px; }
+    .dash { grid-template-columns: 400px minmax(0, 640px); gap: 56px; align-items: start; }
+    .dash__kpis:only-child { grid-column: 1 / -1; max-width: 640px; }
+    .hero__big { font-size: 44px; line-height: 52px; }
+    .analysis__sum { display: none; }
+  }
+}

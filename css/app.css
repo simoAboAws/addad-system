@@ -353,27 +353,8 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 @keyframes spark { 0% { opacity: 0; transform: scale(.3); } 30% { opacity: 1; transform: scale(1.2) rotate(15deg); } 100% { opacity: 0; transform: scale(.6) rotate(40deg); } }
 @keyframes shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
 
-/* ---------- لوحة المدير ---------- */
-.cycle-bar {
-  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-3) 100%); color: #fff; border-radius: var(--radius-lg); padding: 20px;
-  display: grid; gap: 18px; box-shadow: var(--shadow-md); position: relative; overflow: hidden; border: 1px solid rgba(255, 255, 255, .06);
-}
-.cycle-bar::after { content: ""; position: absolute; width: 220px; height: 220px; left: -60px; top: -90px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 176, 32, .25), transparent 70%); pointer-events: none; }
-.cycle-bar__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
-.cycle-bar__kicker { color: var(--amber); font-size: 13px; font-weight: 600; }
-.cycle-bar__title { font-size: 22px; color: #fff; }
-.cycle-bar h2 { color: #fff; }
-.cycle-bar__actions { display: flex; gap: 8px; flex-wrap: wrap; position: relative; z-index: 1; }
-.cycle-bar__stats { display: grid; gap: 14px; grid-template-columns: 1fr; }
-.cycle-bar .progress { background: rgba(255, 255, 255, .15); }
-.cycle-bar .progress__fill { background: var(--amber); }
-.cycle-bar--empty { grid-template-columns: 1fr; }
-.cycle-bar--empty p { color: #C9D4E5; margin-top: 4px; }
-.cycle-bar__note { color: #C9D4E5; font-size: 13px; }
-.cycle-stat { display: grid; gap: 6px; }
-.cycle-stat__row { display: flex; justify-content: space-between; font-size: 14px; color: #C9D4E5; }
-.cycle-stat__row strong { color: #fff; font-size: 16px; }
-@media (min-width: 640px) { .cycle-bar__stats { grid-template-columns: repeat(3, 1fr); gap: 24px; } }
+/* ---------- لوحة المدير: انتقلت لـ views.css (R5)، وبقيت البطاقات للصندوق والمصاريف لحد R7 ---------- */
+.method-list, .notif-list, .audit-list, .msg-log, .sms-list, .outbox-list, .pick-list { list-style: none; margin: 0; padding: 0; }
 
 .stat-cards { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 @media (min-width: 1024px) { .stat-cards { grid-template-columns: repeat(4, 1fr); } .stat-cards--3 { grid-template-columns: repeat(3, 1fr); } }
@@ -383,7 +364,6 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .stat-card__label { font-size: 13px; color: var(--muted); font-weight: 500; padding-inline-end: 38px; }
 .stat-card__value { font-size: 24px; font-weight: 700; margin-top: 8px; letter-spacing: -.01em; }
 .stat-card__sub { font-size: 12.5px; color: var(--muted); }
-.late-note { font-size: 13px; margin: -8px 0 10px; }
 .stat-card--link { color: inherit; text-decoration: none; transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease); }
 .stat-card--link:hover { border-color: var(--border-strong); }
 .stat-card--link:active { transform: scale(.98); }
@@ -393,39 +373,13 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .stat-card--amber .stat-card__icon { background: var(--warn-bg); color: var(--warn-fg); }
 .stat-card--danger .stat-card__value { color: var(--danger-fg); }
 
-.dash-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
-@media (min-width: 1024px) {
-  .dash-grid { grid-template-columns: 1.2fr 1fr; }
-  .dash-grid__late { grid-row: span 2; }
-}
-.late-list, .alert-list, .method-list, .ledger, .readings, .notif-list, .audit-list, .msg-log, .sms-list, .simple-list, .outbox-list, .pick-list { list-style: none; margin: 0; padding: 0; }
-.late-item { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--border); }
-.late-item:last-child { border-bottom: 0; }
-.late-item__info { flex: 1; min-width: 0; display: grid; }
-.late-item__info span { font-size: 13px; }
-.late-item__actions { display: flex; gap: 2px; }
-.chart { width: 100%; height: auto; max-height: 240px; }
-.chart__grid { stroke: var(--border); stroke-dasharray: 3 4; }
-.chart__bar--due { fill: color-mix(in srgb, var(--navy) 30%, var(--border)); }
-:root[data-theme="dark"] .chart__bar--due { fill: #2B4A78; }
-.chart__bar--paid { fill: var(--teal); }
-.chart__label { fill: var(--muted); font-size: 12px; font-family: var(--font); }
-.legend { display: flex; gap: 16px; justify-content: center; font-size: 13px; color: var(--muted); margin-top: 6px; }
-.legend__item::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: middle; }
-.legend__item--due::before { background: color-mix(in srgb, var(--navy) 30%, var(--border)); }
-.legend__item--paid::before { background: var(--teal); }
-.stack-bar { display: flex; height: 14px; border-radius: 99px; overflow: hidden; background: var(--border); gap: 2px; margin-bottom: 12px; }
-.stack-bar__seg--cash, .method-row--cash .method-row__dot { background: var(--teal); }
-.stack-bar__seg--jawwal_pay, .method-row--jawwal_pay .method-row__dot { background: var(--amber); }
-.stack-bar__seg--palpay, .method-row--palpay .method-row__dot { background: #6366F1; }
 .method-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 10px; align-items: center; padding: 6px 0; font-size: 15px; }
 .method-row__dot { width: 10px; height: 10px; border-radius: 3px; }
-.alert-item { display: grid; gap: 2px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); margin-bottom: 8px; border-inline-start: 3px solid var(--accent); }
-.alert-item span, .alert-item time { font-size: 13px; }
-.alert-item--overdue, .alert-item--sms_failed, .alert-item--conflict { border-color: var(--red); }
-.alert-item--reading_edit, .alert-item--abnormal { border-color: var(--amber); }
+.method-row--cash .method-row__dot { background: var(--teal); }
+.method-row--jawwal_pay .method-row__dot { background: var(--amber); }
+.method-row--palpay .method-row__dot { background: #6366F1; }
 
-/* ---------- الزبائن: انتقلت لـ views.css (R3)، وبقيت التفاصيل لحد R4 ---------- */
+/* ---------- الزبائن وتفاصيلهم: انتقلت لـ views.css (R3، R4) ---------- */
 /* بدل الإيموجي: نجمة «استثنائي» ونقطة الالتزام */
 .star-mark { fill: var(--amber); stroke: var(--amber-2); stroke-width: 1.5; vertical-align: -2px; margin-inline-start: 4px; }
 .compliance { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }

@@ -136,7 +136,7 @@ await p.screenshot({ path: `${OUT}stage13-6-detail.png` });
 // ---------- إنهاء الجولة وبدء الدورة: الفاتورة من القراءة الحقيقية ----------
 await p.evaluate(() => { location.hash = "#/"; });
 await p.waitForSelector(".cycle-bar");
-check((await p.textContent(".cycle-bar")).includes("3/3"), "الرئيسية: القراءات الافتتاحية 3/3");
+check((await p.textContent(".cycle-bar")).includes("3 / 3"), "الرئيسية: القراءات الافتتاحية 3 / 3");
 await p.screenshot({ path: `${OUT}stage13-7-dashboard.png` });
 await p.click(".cycle-bar >> text=إنهاء الجولة الافتتاحية");
 await p.click('.modal.is-open .modal__foot button:has-text("إنهاء الجولة")');

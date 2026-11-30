@@ -77,10 +77,10 @@ await p.click('button[type="submit"]');
 await p.waitForSelector(".shell .page");
 
 // 3) مربع «مجموع الديون» بيفتح قائمة «عليه مستحقات» مرتبة بالأعلى
-await p.waitForSelector("a.stat-card--link");
+await p.waitForSelector("a.kpi-link");
 await p.screenshot({ path: `${OUT}stage15-dashboard.png` });
 check(await p.locator(".late-note").count() === 1, "شرح «المتأخر» ظاهر تحت العنوان");
-await p.click("a.stat-card--link");
+await p.click("a.kpi-link");
 await p.waitForSelector('[role="radiogroup"][aria-label="تصفية حسب الحالة"]');
 await p.waitForTimeout(400);
 check(await p.getAttribute('[aria-label="تصفية حسب الحالة"] [aria-checked="true"]', "data-filter") === "debt", "الفلتر «عليه مستحقات» مختار");
