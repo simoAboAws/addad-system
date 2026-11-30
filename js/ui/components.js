@@ -127,16 +127,23 @@ export class Modal {
   #opener = null;
   #initial = null;
   #closed = false;
+  #onViewport = null;
 
-  constructor({ title, body, footer = null, size = "md", onClose = null, dismissible = true }) {
+  /**
+   * subtitle: سطر تحت العنوان (مثل «حساب 1052 · المستحقات 186.4 ₪»).
+   * isDirty: النقر خارج اللوحة ما بيسكّرها إذا تغيّرت القيم (G3 2-و)، والإغلاق بالزر أو Esc بيضل.
+   * alert: حوار خطر (role=alertdialog).
+   */
+  constructor({ title, body, footer = null, size = "md", onClose = null, dismissible = true, subtitle = null, isDirty = null, alert = false }) {
     this.#onClose = onClose;
     const id = `dlg-${++dialogSeq}`;
     const closeBtn = dismissible && h("button", { class: "icon-btn modal__close", type: "button", attrs: { "aria-label": "إغلاق" }, on: { click: () => this.close() } }, icon("g-x", 22));
     this.#title = h("h2", { class: "modal__title", text: title, attrs: { id, tabindex: "-1" } });
-    this.#el = h("dialog", { class: "modal", attrs: { "aria-labelledby": id } },
-      h("div", { class: "modal__backdrop", on: { click: () => dismissible && this.close() } }),
+    const sub = subtitle && h("p", { class: "modal__sub", attrs: { id: `${id}-sub` } }, subtitle);
+    this.#el = h("dialog", { class: "modal", attrs: { "aria-labelledby": id, "aria-describedby": sub ? `${id}-sub` : null, role: alert ? "alertdialog" : null } },
+      h("div", { class: "modal__backdrop", on: { click: () => dismissible && !isDirty?.() && this.close() } }),
       h("div", { class: `modal__panel modal__panel--${size}` },
-        h("div", { class: "modal__head" }, this.#title, closeBtn),
+        h("div", { class: "modal__head" }, h("div", { class: "modal__heading" }, this.#title, sub), closeBtn),
         h("div", { class: "modal__body" }, body),
         footer && h("div", { class: "modal__foot" }, footer)));
     // Esc = إلغاء (إذا مسموح)، والإغلاق دايماً عبر close() عشان الوعد والتركيز
@@ -152,6 +159,7 @@ export class Modal {
     document.body.classList.add("has-modal");
     if (typeof this.#el.showModal === "function") this.#el.showModal(); else this.#el.setAttribute("open", "");
     Notices.reparent();
+    this.#watchKeyboard();
     const wide = window.matchMedia("(min-width: 600px) and (min-height: 500px)").matches;
     const field = this.#el.querySelector(".modal__body input:not([readonly]):not([type=hidden]), .modal__body select, .modal__body textarea");
     (this.#initial ?? (wide ? field : null) ?? this.#title).focus({ preventScroll: true });
@@ -168,8 +176,9 @@ export class Modal {
     this.#el.classList.add("is-closing");
     this.#el.classList.remove("is-open");
     if (this.#el.open) this.#el.close?.();
-    if (restore && this.#opener?.isConnected && !document.querySelector("dialog.modal[open]")) this.#opener.focus({ preventScroll: true });
+    if (restore && !document.querySelector("dialog.modal[open]")) Modal.#restoreFocus(this.#opener);
     Notices.reparent();
+    if (this.#onViewport) { window.visualViewport?.removeEventListener("resize", this.#onViewport); window.visualViewport?.removeEventListener("scroll", this.#onViewport); }
     setTimeout(() => {
       this.#el.remove();
       if (!document.querySelector("dialog.modal[open]")) document.body.classList.remove("has-modal");
@@ -179,6 +188,31 @@ export class Modal {
   }
 
   get element() { return this.#el; }
+
+  /**
+   * الزر اللي فتح الحوار ممكن ينعاد رسمه أثناء الحوار (مثلاً صف المشترك بعد الدفعة).
+   * data-focus-key على الزر بيخلّينا نلاقي نسخته الجديدة ونرجّع التركيز إلها (G3 3-د).
+   */
+  static #restoreFocus(opener) {
+    if (!opener) return;
+    let el = opener.isConnected ? opener : null;
+    const key = opener.dataset?.focusKey;
+    if (!el && key) el = document.querySelector(`[data-focus-key="${CSS.escape(key)}"]`);
+    el?.focus({ preventScroll: true });
+  }
+
+  /** اللوحة السفلية بترتفع فوق لوحة مفاتيح النظام (visualViewport) فصف الإجراء ما بيختفي تحتها */
+  #watchKeyboard() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    this.#onViewport = () => {
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      this.#el.style.setProperty("--kb", `${Math.round(kb)}px`);
+    };
+    vv.addEventListener("resize", this.#onViewport);
+    vv.addEventListener("scroll", this.#onViewport);
+    this.#onViewport();
+  }
 
   static confirm({ title, text, confirmText = "تأكيد", danger = false, details = null }) {
     let m;
@@ -367,8 +401,31 @@ const STATUS_MARK = {
   partial: ["st-pt", "مسدَّد جزئياً"],
   late: ["st-lt", "متأخر عن السداد"],
   cut: ["st-cut", "مفصول"],
+  due: ["st-un", "مستحق"],
+  archived: ["g-box", "مؤرشف"],
   pending: ["g-sync", "بانتظار المزامنة"],
 };
+
+/** حالة المشترك بشارة واحدة، بالأولوية: مفصول، مؤرشف، متأخر، مسدَّد جزئياً، لم تتم القراءة، مسدَّد، مستحق */
+export function customerStatusKind(c, cycleOpen = true) {
+  if (c.status === "disconnected") return "cut";
+  if (c.status === "archived") return "archived";
+  if (c.pay_status === "late") return "late";
+  if (c.pay_status === "partial") return "partial";
+  if (cycleOpen && !c.read_this_cycle) return "unread";
+  if (c.pay_status === "paid") return "paid";
+  return Number(c.balance) > 0 ? "due" : "paid";
+}
+export function customerStatus(c, cycleOpen = true) {
+  return statusMark(customerStatusKind(c, cycleOpen));
+}
+
+/** المستحقات بأرقام جدولية: دين (ink)، صفر (ink2)، رصيد دائن (ok + نص) */
+export function dueText(balance, cls = "") {
+  const b = Number(balance);
+  if (b < 0) return h("span", { class: `due due--credit ${cls}` }, h("span", { class: "num", text: Fmt.money(-b) }), h("span", { class: "due__note", text: " رصيد دائن" }));
+  return h("span", { class: `due num ${b > 0 ? "" : "due--zero"} ${cls}`, text: Fmt.money(Math.max(0, b)) });
+}
 export function statusMark(kind) {
   const [ic, label] = STATUS_MARK[kind] ?? STATUS_MARK.unread;
   return h("span", { class: `status status--${kind}` }, icon(ic, 16), h("span", { text: label }));

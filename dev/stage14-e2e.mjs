@@ -100,10 +100,10 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { 
   const { ctx, p } = await open({ width: 390, height: 844 }, `ua${stamp}`);
   await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, payC);
   await p.waitForSelector(".detail");
-  await p.click("text=تسجيل دفعة");
+  await p.click(".detail >> text=تسجيل دفعة");
   await p.waitForSelector(".modal.is-open");
   await p.fill('.modal input[name="amount"]', "1,000");
-  await p.click(".modal >> text=تسجيل الدفعة");
+  await p.click(".modal .pay-sheet__submit");
   await p.waitForSelector("text=تأكيد مبلغ الدفعة");
   const confirmBox = p.locator('.modal.is-open:has-text("تأكيد مبلغ الدفعة")');
   const txt = await confirmBox.innerText();
@@ -114,7 +114,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { 
   await p.waitForTimeout(300);
   check(await p.locator('.modal.is-open input[name="amount"]').count() === 1, "التراجع بيرجّع لنافذة الدفعة بدون تسجيل");
   await p.fill('.modal input[name="amount"]', "1,000");
-  await p.click(".modal >> text=تسجيل الدفعة");
+  await p.click(".modal .pay-sheet__submit");
   await p.waitForSelector("text=تأكيد مبلغ الدفعة");
   await p.locator('.modal.is-open:has-text("تأكيد مبلغ الدفعة") .modal__foot .btn--primary').click();
   await p.waitForTimeout(2500);

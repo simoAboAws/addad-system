@@ -224,7 +224,7 @@ check(det.includes("رسوم اشتراك جديد"), "الحركات المحل
 await S.p.click(".detail >> text=تسجيل دفعة");
 await S.p.waitForSelector(".modal.is-open");
 await S.p.fill('.modal input[name="amount"]', "20");
-await S.p.click(".modal >> text=تسجيل الدفعة");
+await S.p.click(".modal .pay-sheet__submit");
 await S.p.waitForSelector(".modal", { state: "detached" });
 // قراءة بدون نت من الجولة
 await S.p.evaluate((id) => { location.hash = `#/round/${id}`; }, newId);
@@ -280,7 +280,7 @@ await S.p.waitForTimeout(300);
 const dupId = S.p.url().split("/customer/")[1];
 await S.p.click(".detail >> text=تسجيل دفعة");
 await S.p.fill('.modal input[name="amount"]', "5");
-await S.p.click(".modal >> text=تسجيل الدفعة");
+await S.p.click(".modal .pay-sheet__submit");
 await S.p.waitForSelector(".modal", { state: "detached" });
 await S.p.evaluate(() => { location.hash = "#/outbox"; });
 await S.ctx.setOffline(false);

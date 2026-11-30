@@ -86,13 +86,13 @@ const wantOrder = ["أبو سامر", "خالد عيسى", "سعاد يوسف", 
 if (JSON.stringify(names) !== JSON.stringify(wantOrder)) throw new Error(`الترتيب الأبجدي غلط: ${names.join("، ")}`);
 const letters = await p.$$eval(".letter-head__char", (els) => els.map((x) => x.textContent).join(""));
 if (letters !== "أخسلم") throw new Error(`عناوين الأحرف غلط: ${letters}`);
-const specialOpt = await p.$eval('select[aria-label="تصفية حسب الحالة"] option[value="special"]', (o) => o.textContent);
-if (specialOpt !== "سعر استثنائي (1)") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "special");
+await p.click('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="special"]');
+const specialOpt = (await p.textContent(".results-count")).replace(/\s+/g, " ").trim();
+if (specialOpt !== "عرض: سعر استثنائي (1)") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
 const filtered = await p.$$eval(".ccard__name", (els) => els.map((x) => x.textContent));
 if (filtered.join() !== "خالد عيسى") throw new Error(`الفلتر غلط: ${filtered.join("، ")}`);
 await shot(p, "customers-filter-special");
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "all");
+await p.click('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="all"]');
 
 // دورة جديدة
 await p.goto(SITE + "#/");
@@ -150,12 +150,12 @@ await shot(p, "messages-delivery");
 await p.goto(SITE + "#/customers");
 await p.click("text=خالد عيسى");
 await p.waitForSelector(".detail");
-await p.click("text=تسجيل دفعة");
+await p.click(".detail >> text=تسجيل دفعة");
 await p.waitForSelector(".modal.is-open");
 await p.fill('.modal input[name="amount"]', "20");
 await p.click('.modal [data-method="jawwal_pay"]');
 await shot(p, "payment-modal");
-await p.click(".modal >> text=تسجيل الدفعة");
+await p.click(".modal .pay-sheet__submit");
 await p.waitForTimeout(2500);
 await shot(p, "customer-detail");
 const payToast = await toastText(p);

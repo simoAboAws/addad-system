@@ -81,15 +81,15 @@ await p.waitForSelector("a.stat-card--link");
 await p.screenshot({ path: `${OUT}stage15-dashboard.png` });
 check(await p.locator(".late-note").count() === 1, "شرح «المتأخر» ظاهر تحت العنوان");
 await p.click("a.stat-card--link");
-await p.waitForSelector('select[aria-label="تصفية حسب الحالة"]');
+await p.waitForSelector('[role="radiogroup"][aria-label="تصفية حسب الحالة"]');
 await p.waitForTimeout(400);
-check(await p.inputValue('select[aria-label="تصفية حسب الحالة"]') === "debt", "الفلتر «عليه مستحقات» مختار");
+check(await p.getAttribute('[aria-label="تصفية حسب الحالة"] [aria-checked="true"]', "data-filter") === "debt", "الفلتر «عليه مستحقات» مختار");
 const body = await p.locator(".page").innerText();
 check(body.includes("أبو سامر الفرا") && body.includes("إبراهيم مصطفى النجار") && !body.includes("خالد عيسى"), "القائمة فيها بس اللي عليهم مستحقات");
 await p.screenshot({ path: `${OUT}stage15-debt-list.png` });
 
 // 4) البحث بدون همزة وبأي ترتيب
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "all");
+await p.click('[aria-label="تصفية حسب الحالة"] [data-filter="all"]');
 const search = p.locator('.page input[type="search"], .page input[placeholder*="بحث"]').first();
 for (const [q, want, not] of [["ابو سامر", "أبو سامر الفرا", "خالد"], ["الفرا ابو", "أبو سامر الفرا", "خالد"], ["ابراهيم مصطفي", "إبراهيم مصطفى النجار", "خالد"]]) {
   await search.fill(q);

@@ -1,24 +1,26 @@
-// قسم المشتركين: فلتر الحالة (قائمة منسدلة مع العدد)، بحث ذكي، ترتيب أبجدي افتراضي مع عناوين الأحرف،
-// بطاقات (جوال) أو جدول + لوحة تفاصيل (آيباد/كمبيوتر)
+// قسم المشتركين (G3 2-د، G4 §4–§5): بحث ذكي، شرائح الحالة (والمرشّح بالرابط ?f=)، ترتيب أبجدي مع عناوين الأحرف،
+// صف بلا بطاقة بإجراء «تسجيل دفعة» منفصل عن رابط الصف. جوال/آيباد عمودي: القائمة ثم التفاصيل بشاشة كاملة.
+// عريض باللمس (أو ≥ 1440): قائمة 40% + تفاصيل 60%. عريض بمؤشر دقيق: جدول بأعمدة.
 import { h, icon, mount, clear, debounce, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { statusBadge, emptyState, complianceMark, balanceText, Modal, Toast, busy } from "../ui/components.js";
-import { openCustomerForm, sendReminders, panelsOf, panelInput } from "./actions.js";
+import { emptyState, customerStatus, dueText, Modal, Toast, busy } from "../ui/components.js";
+import { openCustomerForm, sendReminders, panelsOf, panelInput, openPaymentModal } from "./actions.js";
 import { CustomerDetail } from "./customer-detail.js";
 import { Exporter } from "../core/exporter.js";
 import { Billing } from "../core/billing.js";
 
+// الشرائح: الأساسية دايماً ظاهرة (G3)، والباقي بيظهر بس إذا فيه مشتركين (أو إذا هو المختار)
 const FILTERS = [
-  { id: "all", label: "جميع الحالات", test: () => true },
+  { id: "all", label: "الكل", core: true, test: () => true },
+  { id: "unread", label: "لم تتم القراءة", core: true, test: (c) => !c.read_this_cycle && c.status !== "archived" },
+  { id: "late", label: "متأخر عن السداد", core: true, test: (c) => c.pay_status === "late" },
+  { id: "partial", label: "مسدَّد جزئياً", core: true, test: (c) => c.pay_status === "partial" && c.status === "active" },
+  { id: "disconnected", label: "مفصول", core: true, test: (c) => c.status === "disconnected" },
   { id: "debt", label: "عليه مستحقات", test: (c) => Number(c.balance) > 0 && c.status !== "archived" },
   { id: "paid", label: "مسدَّد", test: (c) => c.pay_status === "paid" && c.status === "active" },
-  { id: "partial", label: "مسدَّد جزئياً", test: (c) => c.pay_status === "partial" && c.status === "active" },
-  { id: "late", label: "متأخر عن السداد", test: (c) => c.pay_status === "late" },
-  { id: "disconnected", label: "مفصول", test: (c) => c.status === "disconnected" },
   { id: "special", label: "سعر استثنائي", test: (c) => Billing.isSpecial(c) },
-  { id: "unread", label: "لم تتم القراءة", test: (c) => !c.read_this_cycle && c.status !== "archived" },
   { id: "new", label: "جديد", test: (c) => c.is_new },
-  { id: "archived", label: "مؤرشف", test: (c) => c.status === "archived" },
+  { id: "archived", label: "المؤرشفون", test: (c) => c.status === "archived" },
 ];
 
 // الأبجدية العربية الصحيحة (أ وإ وآ مع ا)، والأرقام داخل الأسماء بترتيبها الطبيعي
@@ -77,12 +79,15 @@ export function smartFilter(customers, rawQuery) {
   return customers.filter((c) => tests.every((t) => t(c)) && words.every((w) => matches(c, w)));
 }
 
+// عريض بمؤشر دقيق (كمبيوتر 1024–1439): جدول بأعمدة، والتفاصيل صفحة كاملة. غير ذلك صفوف
+const TABLE_MQ = "(min-width: 1024px) and (max-width: 1439px) and (min-height: 500px) and (pointer: fine)";
+
 export class CustomersView {
   #app;
   #params;
   #el;
   #list;
-  #filterSel;
+  #chips;
   #panelSel;
   #detailHost;
   #detail = null;
@@ -91,6 +96,7 @@ export class CustomersView {
   #results = [];
   #onStore;
   #countEl;
+  #search;
 
   constructor(app, params) {
     this.#app = app;
@@ -103,49 +109,83 @@ export class CustomersView {
   }
 
   get element() { return this.#el; }
+  get viewName() { return "customers"; }
+  /** التفاصيل بشاشة كاملة بترسم عنوانها بنفسها (رجوع + اسم المشترك) */
+  get ownHeader() { return !!this.#params.id; }
+  focusTarget() { return this.#params.id ? this.#detail?.focusTarget() : null; }
 
   #build() {
     const { store } = this.#app;
     const search = h("input", {
       class: "input search__input", value: ui.query,
-      attrs: { type: "search", placeholder: "الاسم، رقم الهوية، الجوال، العداد… أو دين>100", "aria-label": "بحث", enterkeyhint: "search" },
+      attrs: { type: "search", placeholder: "ابحث بالاسم أو رقم الحساب أو الهاتف", "aria-label": "بحث في المشتركين", enterkeyhint: "search", autocomplete: "off" },
     });
+    this.#search = search;
     search.addEventListener("input", debounce(() => { ui.query = search.value; this.#refresh(); }, 120));
     const sort = h("select", { class: "input input--sm toolbar__select", attrs: { "aria-label": "ترتيب القائمة" } },
       SORTS.map(([id, label]) => h("option", { value: id, text: label, selected: id === ui.sort })));
     sort.addEventListener("change", () => { ui.sort = sort.value; this.#refresh(); });
-    // فلتر الحالة: قائمة منسدلة وحدة، الخيارات وأعدادها بتتحدّث مع البحث
-    this.#filterSel = h("select", { class: "input input--sm toolbar__select", attrs: { "aria-label": "تصفية حسب الحالة" } });
     // الطبلون: بيظهر بس إذا في طبلونات
     this.#panelSel = h("select", { class: "input input--sm toolbar__select", attrs: { "aria-label": "الطبلون" } });
     this.#panelSel.addEventListener("change", () => { ui.panel = this.#panelSel.value; this.#refresh(); });
-    this.#filterSel.addEventListener("change", () => { ui.filter = this.#filterSel.value; this.#refresh(); });
-    this.#countEl = h("span", { class: "muted results-count" });
-    const actions = h("div", { class: "toolbar__actions" },
-      store.isAdmin && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#bulkRemind() } }, icon("send", 16), h("span", { text: "تذكير SMS" })),
-      store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#assignPanels() } }, icon("list", 16), h("span", { text: "توزيع الطبلونات" })),
-      store.can("export") && h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#export() } }, icon("download", 16), h("span", { text: "تصدير" })),
-      store.can("customers") && store.writable && h("button", { class: "btn btn--sm btn--primary", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "مشترك جديد" })));
+    // شرائح الحالة: مجموعة اختيار وحدة تُدار بالأسهم (G3 3-د)
+    this.#chips = h("div", { class: "chips", attrs: { role: "radiogroup", "aria-label": "تصفية حسب الحالة" } });
+    this.#chips.addEventListener("keydown", (e) => this.#chipKeys(e));
+    this.#countEl = h("p", { class: "results-count", attrs: { "aria-live": "polite" } });
+    const canAdd = store.can("customers") && store.writable;
+    const tools = [
+      store.isAdmin && h("button", { class: "btn btn--text btn--sm", type: "button", on: { click: () => this.#bulkRemind() } }, h("span", { text: "تذكير SMS" })),
+      canAdd && h("button", { class: "btn btn--text btn--sm", type: "button", on: { click: () => this.#assignPanels() } }, h("span", { text: "توزيع الطبلونات" })),
+      store.can("export") && h("button", { class: "btn btn--text btn--sm", type: "button", on: { click: () => this.#export() } }, h("span", { text: "تصدير" })),
+    ].filter(Boolean);
 
     this.#list = h("div", { class: "customer-list" });
-    this.#detailHost = h("aside", { class: "detail-pane" });
+    this.#detailHost = h("aside", { class: "detail-pane", attrs: { "aria-label": "تفاصيل المشترك" } });
 
-    const listPane = h("section", { class: "list-pane" },
+    const listPane = h("section", { class: "list-pane", attrs: { "aria-label": "قائمة المشتركين" } },
       h("div", { class: "toolbar" },
-        h("div", { class: "search" }, icon("search", 18), search),
-        h("div", { class: "toolbar__selects" }, this.#filterSel, sort, this.#panelSel),
-        h("div", { class: "toolbar__row" }, this.#countEl, actions)),
+        h("div", { class: "search" }, icon("g-search", 20), search),
+        this.#chips,
+        h("div", { class: "toolbar__row" }, this.#countEl, h("div", { class: "toolbar__selects" }, sort, this.#panelSel)),
+        (canAdd || tools.length > 0) && h("div", { class: "toolbar__actions" },
+          canAdd && h("button", { class: "btn btn--ghost btn--sm list-head__add", type: "button", on: { click: () => this.#add() } }, icon("g-plus", 20), h("span", { text: "مشترك جديد" })),
+          tools)),
       this.#list);
 
-    this.#el = h("div", { class: `page page--split ${this.#params.id ? "has-detail" : ""}` }, listPane, this.#detailHost);
+    this.#el = h("div", { class: `page page--split customers ${this.#params.id ? "has-detail" : ""}` }, listPane, this.#detailHost);
     this.#refresh();
     if (this.#params.id) this.#showDetail(this.#params.id);
-    else mount(this.#detailHost, emptyState("اختر مشتركاً لعرض تفاصيله", "users"));
+    else mount(this.#detailHost, h("p", { class: "detail-pane__hint", text: "اختر مشتركاً لعرض تفاصيله." }));
+  }
+
+  #chipKeys(e) {
+    const keys = { ArrowLeft: 1, ArrowDown: 1, ArrowRight: -1, ArrowUp: -1, Home: "first", End: "last" };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const all = [...this.#chips.querySelectorAll(".chip")];
+    const i = all.indexOf(document.activeElement);
+    const k = keys[e.key];
+    const next = k === "first" ? all[0] : k === "last" ? all.at(-1) : all[(i + k + all.length) % all.length];
+    this.#setFilter(next.dataset.filter, true);
+  }
+
+  #setFilter(id, focus = false) {
+    ui.filter = id;
+    // المرشّح بالرابط (G3): بيرجع لنفس العرض بعد التحديث أو المشاركة، بدون ما يعيد بناء الشاشة
+    if (!this.#params.id) {
+      const q = new URLSearchParams();
+      if (id !== "all") q.set("f", id);
+      if (ui.sort !== "name" && this.#params.query?.s) q.set("s", ui.sort);
+      history.replaceState(null, "", `#/customers${q.size ? `?${q}` : ""}`);
+    }
+    this.#refresh();
+    if (focus) this.#chips.querySelector(`[data-filter="${id}"]`)?.focus();
   }
 
   #refresh() {
     const all = this.#app.store.state.customers;
-    // قائمة الطبلونات مع العدد
+    // التركيز داخل القائمة بيرجع لنفس العنصر بعد إعادة الرسم (مثلاً زر الدفعة بعد ما يتحدّث الصف)
+    const focusKey = this.#list?.contains(document.activeElement) ? document.activeElement.dataset.focusKey : null;
     const panels = panelsOf(all);
     if (ui.panel && !panels.includes(ui.panel)) ui.panel = "";
     this.#panelSel.hidden = !panels.length;
@@ -155,24 +195,33 @@ export class CustomersView {
     this.#panelSel.value = ui.panel;
     this.#panelSel.classList.toggle("is-filtered", !!ui.panel);
     const inPanel = (c) => !ui.panel || (ui.panel === "__none" ? !c.panel : c.panel === ui.panel);
-    const base = (ui.filter === "archived" ? all : all.filter((c) => c.status !== "archived")).filter(inPanel);
+    const base = all.filter((c) => c.status !== "archived").filter(inPanel);
     const searched = smartFilter(base, ui.query);
-    // خيارات الفلتر مع العدد، مثلاً «متأخر عن السداد (7)»
+    const archivedSearched = () => smartFilter(all.filter(inPanel), ui.query);
     if (!FILTERS.some((x) => x.id === ui.filter)) ui.filter = "all";
-    const options = FILTERS.filter((f) => f.id !== "archived" || all.some((c) => c.status === "archived")).map((f) => {
-      const n = (f.id === "archived" ? smartFilter(all.filter(inPanel), ui.query) : searched).filter(f.test).length;
-      return h("option", { value: f.id, text: `${f.label} (${n})`, selected: ui.filter === f.id });
-    });
-    mount(this.#filterSel, options);
-    this.#filterSel.value = ui.filter;
-    this.#filterSel.classList.toggle("is-filtered", ui.filter !== "all");
+    const counts = Object.fromEntries(FILTERS.map((f) => [f.id, (f.id === "archived" ? archivedSearched() : searched).filter(f.test).length]));
+    const shown = FILTERS.filter((f) => f.core || f.id === ui.filter || (f.id === "archived" ? all.some((c) => c.status === "archived") : counts[f.id] > 0));
+    const chipFocused = this.#chips.contains(document.activeElement);
+    mount(this.#chips, shown.map((f) => {
+      const on = f.id === ui.filter;
+      return h("button", {
+        type: "button", class: "chip", dataset: { filter: f.id }, text: f.label,
+        attrs: { role: "radio", "aria-checked": String(on), tabindex: on ? "0" : "-1" },
+        on: { click: () => this.#setFilter(f.id) },
+      });
+    }));
+    if (chipFocused) this.#chips.querySelector('[aria-checked="true"]')?.focus();
     const f = FILTERS.find((x) => x.id === ui.filter) ?? FILTERS[0];
-    const sorter = SORTS.find((s) => s[0] === ui.sort)?.[2] ?? byName;
-    this.#results = (f.id === "archived" ? smartFilter(all.filter(inPanel), ui.query) : searched).filter(f.test).sort(sorter);
-    this.#countEl.textContent = `${this.#results.length} مشترك`;
+    const sorter = SORTS.find((x) => x[0] === ui.sort)?.[2] ?? byName;
+    this.#results = (f.id === "archived" ? archivedSearched() : searched).filter(f.test).sort(sorter);
+    mount(this.#countEl, "عرض: ", f.label, " (", h("span", { class: "num", text: String(this.#results.length) }), ")");
     this.#renderList();
+    if (focusKey) this.#list.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
     this.#detail?.update();
   }
+
+  get #cycleOpen() { return !!this.#app.store.state.cycle?.id || !!this.#app.store.state.settings?.opening_round; }
+  get #canPay() { const { store } = this.#app; return store.can("payments") && store.writable; }
 
   #renderList() {
     this.#observer?.disconnect();
@@ -180,23 +229,28 @@ export class CustomersView {
     this.#rendered = 0;
     if (!this.#results.length) {
       const { store } = this.#app;
+      const q = ui.query.trim();
       this.#list.append(store.state.customers.length
-        ? emptyState("لا توجد نتائج مطابقة للبحث أو التصفية.", "search", h("button", { class: "btn btn--ghost btn--sm", type: "button", on: { click: () => this.#resetFilters() } }, h("span", { text: "عرض جميع المشتركين" })))
-        : emptyState("لا يوجد مشتركون بعد. ابدأ بإضافة أول مشترك.", "users", store.can("customers") && store.writable && h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#add() } }, icon("plus", 16), h("span", { text: "إضافة مشترك" }))));
+        ? h("div", { class: "empty-line" },
+          h("p", { text: q ? `لا نتائج لـ «${q}»${ui.filter !== "all" ? " ضمن هذا العرض" : ""}.` : "لا يوجد مشتركون في هذا العرض." }),
+          h("button", { class: "btn btn--ghost btn--sm", type: "button", on: { click: () => this.#resetFilters() } }, h("span", { text: q ? "مسح البحث" : "عرض الكل" })))
+        : emptyState("لا يوجد مشتركون بعد.", "users",
+          store.can("customers") && store.writable && h("div", { class: "empty__actions" },
+            h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#add() } }, h("span", { text: "مشترك جديد" })),
+            store.isAdmin && h("a", { class: "btn btn--ghost", href: "#/settings" }, h("span", { text: "استيراد من Excel" })))));
       return;
     }
-    const table = window.matchMedia("(min-width: 1024px)").matches;
-    if (table) {
-      this.#list.append(h("div", { class: "ctable" },
-        h("div", { class: "ctable__head" }, ["#", "الاسم", "الجوال", "قراءة الدورة", "الحالة", "الالتزام", "الرصيد"].map((t) => h("span", { text: t }))),
-        h("div", { class: "ctable__body" })));
-    }
+    if (window.matchMedia(TABLE_MQ).matches && !this.#params.id) {
+      this.#list.append(h("div", { class: "ctable", attrs: { role: "table", "aria-label": "المشتركون" } },
+        h("div", { class: "ctable__head", attrs: { role: "row" } }, ["الاسم", "الحساب", "الطبلون", "الحالة", "آخر قراءة", "المستحقات", ""].map((t) => h("span", { attrs: { role: "columnheader" }, text: t }))),
+        h("div", { class: "ctable__body", attrs: { role: "rowgroup" } })));
+    } else this.#list.append(h("ul", { class: "crows" }));
     this.#more();
   }
 
   #more() {
-    const body = this.#list.querySelector(".ctable__body") ?? this.#list;
-    const table = body !== this.#list;
+    const body = this.#list.querySelector(".ctable__body") ?? this.#list.querySelector(".crows");
+    const table = body.classList.contains("ctable__body");
     const grouped = ui.sort === "name";
     const batch = this.#results.slice(this.#rendered, this.#rendered + 40);
     for (const [k, c] of batch.entries()) {
@@ -208,7 +262,7 @@ export class CustomersView {
     this.#rendered += batch.length;
     this.#list.querySelector(".sentinel")?.remove();
     if (this.#rendered < this.#results.length) {
-      const s = h("div", { class: "sentinel" });
+      const s = h("div", { class: "sentinel", attrs: { "aria-hidden": "true" } });
       this.#list.append(s);
       this.#observer = new IntersectionObserver((e) => { if (e[0].isIntersecting) { this.#observer.disconnect(); this.#more(); } }, { rootMargin: "400px" });
       this.#observer.observe(s);
@@ -217,46 +271,56 @@ export class CustomersView {
 
   #letterHead(letter, table) {
     const n = this.#results.filter((x) => letterOf(x.name) === letter).length;
-    return h("div", { class: `letter-head ${table ? "letter-head--table" : ""}`, attrs: { role: "heading", "aria-level": "3" } },
-      h("span", { class: "letter-head__char", text: letter }),
-      h("span", { class: "letter-head__count", text: `${n} مشترك` }));
+    return h(table ? "div" : "li", { class: `letter-head ${table ? "letter-head--table" : ""}`, attrs: table ? { role: "row" } : null },
+      h("span", { class: "letter-head__char", attrs: table ? { role: "rowheader" } : { role: "heading", "aria-level": "2" }, text: letter }),
+      h("span", { class: "letter-head__count", attrs: { "aria-hidden": "true" } }, h("span", { class: "num", text: String(n) }), " مشترك"));
+  }
+
+  /** زر الدفعة بالصف: هدف منفصل 48، ونصّي أخف لما المستحقات صفر */
+  #payBtn(c) {
+    if (!this.#canPay) return null;
+    return h("button", {
+      class: `btn ${Number(c.balance) > 0 ? "btn--ghost" : "btn--text"} ccard__pay`, type: "button", text: "تسجيل دفعة",
+      dataset: { focusKey: `pay:${c.id}` }, attrs: { "aria-label": `تسجيل دفعة: ${c.name}` },
+      on: { click: () => openPaymentModal(this.#app, this.#app.store.customer(c.id) ?? c) },
+    });
+  }
+
+  #nameLink(c, cls) {
+    const special = Billing.isSpecial(c) && starMark(Billing.tierName(c, this.#app.store.state.settings));
+    return h("a", { class: cls, href: `#/customer/${c.id}`, dataset: { focusKey: `row:${c.id}` }, attrs: c.id === this.#params.id ? { "aria-current": "true" } : null },
+      h("strong", { class: "ccard__name", text: c.name }), special);
   }
 
   #card(c) {
-    const read = c.read_this_cycle;
-    return h("a", { class: `ccard ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
-      h("div", { class: "ccard__main" },
-        h("div", { class: "ccard__title" },
-          h("strong", { class: "ccard__name", text: c.name }), Billing.isSpecial(c) && starMark(Billing.tierName(c, this.#app.store.state.settings)),
-          complianceMark(c.compliance, { withLabel: false })),
+    return h("li", { class: `ccard ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}` },
+      h("div", { class: "ccard__r1" }, this.#nameLink(c, "ccard__link"), customerStatus(c, this.#cycleOpen)),
+      h("div", { class: "ccard__r2" },
         h("span", { class: "ccard__meta" },
-          h("span", { text: `رقم الحساب ${Fmt.account(c)}` }),
-          c.phone && h("span", { class: "ccard__sep", attrs: { "aria-hidden": "true" }, text: "·" }),
-          c.phone && h("span", { class: "ccard__phone", attrs: { dir: "ltr" }, text: c.phone }),
-          c.panel && h("span", { class: "ccard__sep", attrs: { "aria-hidden": "true" }, text: "·" }),
-          c.panel && h("span", { text: `طبلون ${c.panel}` })),
-        h("span", { class: `ccard__reading ${read ? "is-read" : ""}` }, icon(read ? "checkCircle" : "clock", 14),
-          h("span", { text: read ? `تمت القراءة: ${Fmt.num(c.current_value)} · الفاتورة ${Fmt.money(c.current_invoice)}` : "لم تتم القراءة" }))),
-      h("div", { class: "ccard__side" }, balanceText(c.balance), statusBadge(c)));
+          h("span", {}, "حساب ", h("span", { class: "num", text: String(Fmt.account(c)) })),
+          c.panel && h("span", {}, " · طبلون ", h("span", { class: "num", text: c.panel })),
+          c._pending && h("span", { class: "ccard__sync", text: " · بانتظار المزامنة" })),
+        dueText(c.balance, "ccard__due"),
+        this.#payBtn(c)));
   }
 
   #row(c) {
-    return h("a", { class: `ctable__row ${c.id === this.#params.id ? "is-selected" : ""} ${c._pending ? "is-pending" : ""}`, href: `#/customer/${c.id}` },
-      h("span", { class: "muted", text: String(Fmt.account(c)) }),
-      h("span", { class: "ctable__name" }, h("strong", { text: c.name }), Billing.isSpecial(c) && starMark(Billing.tierName(c, this.#app.store.state.settings))),
-      h("span", { class: "ltr", text: c.phone || "—" }),
-      h("span", { class: c.read_this_cycle ? "" : "muted", text: c.read_this_cycle ? Fmt.num(c.current_value) : "لم تتم القراءة" }),
-      h("span", {}, statusBadge(c)),
-      h("span", {}, complianceMark(c.compliance) ?? "—"),
-      h("span", {}, balanceText(c.balance)));
+    const last = c.read_this_cycle ? Fmt.num(c.current_value) : c.last_value != null ? Fmt.num(c.last_value) : "—";
+    return h("div", { class: `ctable__row ccard ${c._pending ? "is-pending" : ""}`, attrs: { role: "row" } },
+      h("span", { class: "ctable__name", attrs: { role: "cell" } }, this.#nameLink(c, "ccard__link")),
+      h("span", { class: "num", attrs: { role: "cell" }, text: String(Fmt.account(c)) }),
+      h("span", { class: "num", attrs: { role: "cell" }, text: c.panel || "—" }),
+      h("span", { attrs: { role: "cell" } }, customerStatus(c, this.#cycleOpen)),
+      h("span", { class: "num", attrs: { role: "cell" }, text: last }),
+      h("span", { attrs: { role: "cell" } }, dueText(c.balance, "ccard__due")),
+      h("span", { attrs: { role: "cell" } }, this.#payBtn(c)));
   }
 
   #resetFilters() {
-    ui.filter = "all";
     ui.query = "";
-    const search = this.#el.querySelector(".search__input");
-    if (search) search.value = "";
-    this.#refresh();
+    this.#search.value = "";
+    this.#setFilter("all");
+    this.#search.focus();
   }
 
   /** توزيع مشتركين على طبلون دفعة واحدة: اسم الطبلون + اختيار الأسماء */
@@ -310,7 +374,11 @@ export class CustomersView {
   }
 
   #showDetail(id) {
-    this.#detail = new CustomerDetail(this.#app, id, { onBack: () => this.#app.router.go("/customers") });
+    this.#detail = new CustomerDetail(this.#app, id, {
+      onBack: () => this.#app.router.go(`/customers${ui.filter !== "all" ? `?f=${ui.filter}` : ""}`),
+      // العريض فيه عنوان الصفحة h1 بالشريط العلوي، فاسم المشترك h2. غير ذلك التفاصيل صفحة لحالها واسمه h1
+      heading: () => (window.matchMedia("(min-width: 1024px) and (min-height: 500px)").matches ? "h2" : "h1"),
+    });
     mount(this.#detailHost, this.#detail.element);
   }
 

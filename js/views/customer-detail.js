@@ -21,7 +21,8 @@ export class CustomerDetail {
   #data = null;
   #loading = false;
 
-  constructor(app, id, { onBack }) {
+  constructor(app, id, { onBack, heading = () => "h2" }) {
+    this.#heading = heading;
     this.#app = app;
     this.#id = id;
     this.#onBack = onBack;
@@ -38,6 +39,10 @@ export class CustomerDetail {
 
   #onSynced;
   #onOutbox;
+  #heading;
+  #titleEl = null;
+
+  focusTarget() { return this.#titleEl; }
 
   get element() { return this.#el; }
   get #c() { return this.#app.store.customer(this.#id); }
@@ -101,7 +106,7 @@ export class CustomerDetail {
     const head = h("div", { class: "detail__head" },
       h("button", { class: "icon-btn detail__back", attrs: { "aria-label": "رجوع" }, on: { click: this.#onBack } }, icon("chevronRight", 22)),
       h("div", { class: "detail__title" },
-        h("h2", {}, c.name, Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
+        this.#titleEl = h(this.#heading(), { attrs: { tabindex: "-1" } }, c.name, Billing.isSpecial(c) && starMark(Billing.tierName(c, store.state.settings))),
         h("p", { class: "muted" }, `رقم الحساب ${Fmt.account(c)}`, c.national_id ? ` · رقم الهوية ${c.national_id}` : "", c.meter_no ? ` · رقم العداد ${c.meter_no}` : "", c.address ? ` · ${c.address}` : "")),
       statusBadge(c));
 

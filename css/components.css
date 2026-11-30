@@ -2,6 +2,37 @@
 @layer components {
   /* ---------- الأزرار (الأساسي أسود، الثانوي بإطار، النصّي، الخطر) ---------- */
   .btn--danger-outline { background: transparent; color: var(--alert); border: 1.5px solid var(--alert); }
+  .btn--ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--ink); box-shadow: none; }
+  .btn--ghost:hover:not(:disabled) { background: var(--surf); border-color: var(--ink); }
+  .btn--text {
+    background: transparent; border: 0; box-shadow: none; color: var(--ink-2); font-weight: 400; font-size: 15px;
+    text-decoration: underline; text-underline-offset: 4px; padding: 0 var(--s2); min-height: var(--tap);
+  }
+  .btn--text:hover:not(:disabled) { color: var(--ink); background: transparent; }
+  .btn--danger { background: var(--dng); color: var(--on-dng); box-shadow: none; }
+  .btn--sm { min-height: var(--tap-min); font-size: 15px; border-radius: var(--r-ctl); }
+  .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .btn.is-busy::after { border-color: currentColor transparent currentColor transparent; }
+
+  /* ---------- الحقول: 48، إطار line، التسمية فوقه دايماً ---------- */
+  .field { display: grid; gap: var(--s1); min-width: 0; }
+  .field__label { font-size: 14px; font-weight: 700; line-height: 1.5; color: var(--ink); }
+  .field__hint { font-size: 14px; color: var(--ink-2); }
+  .field__error { color: var(--alert); font-size: 14px; font-weight: 700; min-height: 0; }
+  .field__error:empty { display: none; }
+  .input {
+    min-height: var(--tap); padding: 10px var(--s3); border: 1px solid var(--line); border-radius: var(--r-ctl);
+    background: var(--bg); color: var(--ink); font-size: 16px; box-shadow: none;
+  }
+  .input::placeholder { color: var(--ink-2); opacity: 1; }
+  .input:hover:not(:focus) { border-color: var(--line); }
+  .input:focus { border-color: var(--ink); box-shadow: none; outline: 2px solid var(--ink); outline-offset: 2px; }
+  .input[aria-invalid="true"] { border: 2px solid var(--alert); }
+  .toggle input:checked + .toggle__track { background: var(--ink); }
+  .toggle input:focus-visible + .toggle__track { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .toggle__track { background: var(--line); }
+  .toggle__thumb { background: var(--bg); box-shadow: none; }
+  .toggle { min-height: var(--tap-min); }
 
   /* ---------- الإشعار العائم: إشعار واحد ظاهر ---------- */
   .toasts {
@@ -54,13 +85,17 @@
     position: relative; width: 100%; max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
     background: var(--bg); border-radius: var(--r-dlg) var(--r-dlg) 0 0; box-shadow: var(--sh-sheet);
     padding: var(--s2) 0 var(--safe-b);
+    /* لوحة مفاتيح النظام (visualViewport): اللوحة بترتفع فوقها وبتقصر، فصف الإجراء بيضل ظاهر */
+    margin-bottom: var(--kb, 0px); max-height: calc(92dvh - var(--kb, 0px));
     opacity: 0; transform: translateY(24px);
     transition: transform var(--d-out) var(--ease-std), opacity var(--d-out) var(--ease-std);
   }
   .modal__panel::before { content: ""; flex: none; align-self: center; width: 32px; height: 4px; border-radius: 2px; background: var(--hair); }
   .modal.is-open .modal__panel { opacity: 1; transform: none; transition-duration: var(--d-in); }
-  .modal__head { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2) var(--s1) var(--s4); }
-  .modal__title { flex: 1; min-width: 0; font: 700 19px/1.5 var(--f-head); }
+  .modal__head { display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s1) var(--s4) var(--s1) var(--s2); padding-inline: var(--s4) var(--s2); }
+  .modal__heading { flex: 1; min-width: 0; display: grid; }
+  .modal__title { min-width: 0; font: 700 19px/1.5 var(--f-head); }
+  .modal__sub { font-size: 14px; line-height: 1.5; color: var(--ink-2); }
   .modal__title:focus { outline: none; }
   .modal__close { flex: none; width: var(--tap-min); height: var(--tap-min); display: grid; place-items: center; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); cursor: pointer; }
   .modal__body { padding: var(--s1) var(--s4) var(--s4); overflow-y: auto; overscroll-behavior: contain; }

@@ -1,50 +1,88 @@
 // عمليات مشتركة بين الشاشات: دفعة، زبون جديد/تعديل، تعديل قراءة، فصل/توصيل، تذكير
-import { h, uuid } from "../core/dom.js";
+import { h, uuid, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Billing } from "../core/billing.js";
 import { applyEffect } from "../core/effects.js";
-import { Modal, Toast, field, input, toggle, select, formData, busy, METHODS, balanceText } from "../ui/components.js";
+import { Modal, Toast, field, input, toggle, select, formData, busy, METHODS, dueText } from "../ui/components.js";
 
-// ---------- تسجيل دفعة ----------
+// ---------- تسجيل دفعة (G3 2-و، G4 §4: اللوحة السفلية) ----------
+// المبلغ معبّأ بالمستحقات ومحدد كله، والزر بيذكر المبلغ ويتحدث مع الكتابة.
+// بعد الحفظ: الصف بيتحدّث، وإشعار واحد، والتركيز بيرجع لزر الصف (data-focus-key).
 export async function openPaymentModal(app, customer) {
   const { store, outbox, api } = app;
   if (!store.writable) return Toast.error("انتهى الاشتراك، والنظام متاح للاطلاع فقط");
   const balance = Number(customer.balance);
   let method = "cash";
-  const amount = input({ name: "amount", type: "text", inputmode: "decimal", placeholder: "0", dir: "ltr" });
+  const errId = `pay-err-${customer.id}`;
+  const amount = input({ name: "amount", type: "text", inputmode: "decimal", placeholder: "0", dir: "ltr", autocomplete: "off" });
+  amount.classList.add("input--amount", "num");
+  amount.setAttribute("aria-describedby", errId);
   if (balance > 0) amount.value = Fmt.plain(balance);
+  const initial = amount.value;
+  // الكتابة بتستبدل المبلغ المعبّأ (محدد كله عند التركيز)
+  amount.addEventListener("focus", () => amount.select());
+  const err = h("p", { class: "field__error", attrs: { id: errId, role: "alert" } });
   const ref = input({ name: "reference", placeholder: "رقم العملية (اختياري)", dir: "ltr" });
   const refField = field("رقم مرجعي", ref);
   refField.hidden = true;
-  const methods = h("div", { class: "segmented", attrs: { role: "radiogroup" } },
-    Object.entries(METHODS).map(([k, label]) => h("button", {
-      type: "button", class: `segmented__btn ${k === method ? "is-active" : ""}`, text: label, dataset: { method: k },
-      on: { click: (e) => {
-        method = k;
-        methods.querySelectorAll("button").forEach((b) => b.classList.toggle("is-active", b === e.currentTarget));
-        refField.hidden = k === "cash";
-      } },
-    })));
+
+  const save = h("button", { class: "btn btn--primary pay-sheet__submit", type: "button" });
+  const label = () => {
+    const amt = Fmt.amount(amount.value);
+    mount(save, h("span", { text: "تسجيل " }), amt > 0 && h("bdi", { class: "num", text: Fmt.money(amt) }));
+    if (!(amt > 0)) save.append(h("span", { text: "الدفعة" }));
+  };
+  amount.addEventListener("input", () => { label(); err.textContent = ""; amount.removeAttribute("aria-invalid"); });
+
+  // طريقة الدفع: مجموعة اختيار وحدة، تُدار بالأسهم (G3 3-د)
+  const opts = Object.entries(METHODS).map(([k, text]) => h("button", {
+    type: "button", class: "seg__opt", text, dataset: { method: k },
+    attrs: { role: "radio", "aria-checked": String(k === method), tabindex: k === method ? "0" : "-1" },
+    on: { click: () => pick(k) },
+  }));
+  const pick = (k, focus = false) => {
+    method = k;
+    for (const b of opts) {
+      const on = b.dataset.method === k;
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+      if (on && focus) b.focus();
+    }
+    refField.hidden = k === "cash";
+  };
+  const methods = h("div", { class: "seg seg--full", attrs: { role: "radiogroup", "aria-label": "طريقة الدفع" } }, opts);
+  methods.addEventListener("keydown", (e) => {
+    const keys = { ArrowLeft: 1, ArrowDown: 1, ArrowRight: -1, ArrowUp: -1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const ids = opts.map((b) => b.dataset.method);
+    pick(ids[(ids.indexOf(method) + keys[e.key] + ids.length) % ids.length], true);
+  });
+
+  const quick = [balance, Math.ceil(balance / 2), 50, 100].filter((v, i, a) => v > 0 && a.indexOf(v) === i);
   const receipt = toggle("receipt", store.state.settings?.receipt_sms, "إرسال إيصال SMS إلى المشترك");
-  const err = h("p", { class: "field__error" });
-  const form = h("form", { class: "stack" },
-    h("div", { class: "pay-head" }, h("strong", { text: customer.name }), h("span", { class: "muted", text: `رقم الحساب ${Fmt.account(customer)}` }),
-      h("div", {}, h("span", { class: "muted", text: "الرصيد: " }), balanceText(balance))),
-    field("المبلغ (₪)", amount),
-    balance > 0 && h("div", { class: "chips-row" },
-      [balance, Math.ceil(balance / 2), 50, 100].filter((v, i, a) => v > 0 && a.indexOf(v) === i).map((v) =>
-        h("button", { type: "button", class: "chip", text: Fmt.money(v), on: { click: () => { amount.value = Fmt.plain(v); } } }))),
-    field("طريقة الدفع", methods),
+  const form = h("form", { class: "pay-sheet" },
+    h("label", { class: "field" }, h("span", { class: "field__label", text: "المبلغ (₪)" }), amount, err),
+    balance > 0 && h("div", { class: "pay-sheet__quick", attrs: { role: "group", "aria-label": "مبالغ سريعة" } },
+      quick.map((v) => h("button", { type: "button", class: "btn btn--ghost num", text: Fmt.plain(v),
+        attrs: { "aria-label": `${Fmt.money(v)}${v === balance ? " (كامل المستحقات)" : ""}` },
+        on: { click: () => { amount.value = Fmt.plain(v); amount.dispatchEvent(new Event("input")); } } }))),
+    h("div", { class: "field" }, h("span", { class: "field__label", attrs: { "aria-hidden": "true" }, text: "طريقة الدفع" }), methods),
     refField,
-    field("ملاحظة", input({ name: "note", placeholder: "اختياري" })),
-    customer.phone ? receipt : null,
-    err);
+    field("ملاحظة (اختياري)", input({ name: "note" })),
+    customer.phone ? receipt : null);
+  form.addEventListener("submit", (e) => { e.preventDefault(); save.click(); });
+  label();
 
   let modal;
-  const save = h("button", { class: "btn btn--primary", text: "تسجيل الدفعة", type: "button" });
   save.addEventListener("click", () => busy(save, async () => {
     const amt = Fmt.amount(amount.value);
-    if (!(amt > 0)) { err.textContent = "يُرجى إدخال مبلغ صحيح"; return; }
+    if (!(amt > 0)) {
+      err.textContent = "يُرجى إدخال مبلغ صحيح";
+      amount.setAttribute("aria-invalid", "true");
+      amount.focus();
+      return;
+    }
     // مبلغ أكبر من المستحق: غالباً خطأ كتابة (صفر زيادة)، فبنتأكد قبل التسجيل
     const due = Math.max(balance, 0);
     if (amt > due && !(await Modal.confirm({
@@ -63,18 +101,28 @@ export async function openPaymentModal(app, customer) {
     });
     store.patchCustomer(customer.id, { balance: balance - amt, paid_since_invoice: Number(customer.paid_since_invoice ?? 0) + amt, pay_status: balance - amt <= 0 ? "paid" : "partial" });
     modal.close(true);
-    if (navigator.onLine === false) { Toast.show("حُفظت الدفعة على الجهاز، وستتم مزامنتها تلقائياً عند عودة الاتصال بالإنترنت", { type: "warn" }); return; }
+    const here = app.router.path.startsWith(`/customer/${customer.id}`);
+    const view = here ? null : { label: "عرض", run: () => app.router.go(`/customer/${customer.id}`) };
+    const key = `pay:${customer.id}`;
+    if (navigator.onLine === false) { Toast.show(`حُفظت الدفعة على الجهاز (${Fmt.money(amt)} من ${customer.name})، وستُرسل عند الاتصال`, { type: "warn", key, action: view }); return; }
     const res = await outbox.waitFor(id);
     if (res.result?.status === "ok" || res.result?.status === "duplicate") {
-      Toast.ok(`تم تسجيل الدفعة. الرصيد الجديد: ${Fmt.money(res.result.balance)}`);
+      Toast.show(`سُجّلت الدفعة: ${Fmt.money(amt)} من ${customer.name}. الرصيد الآن ${Fmt.money(res.result.balance)}`, { type: "ok", key, action: view });
       if (res.result.receipt_message_id) {
         api.invoke("send-sms", { action: "send", message_ids: [res.result.receipt_message_id] })
           .then((r) => r.failed && Toast.error("تعذّر إرسال الإيصال. يُرجى مراجعة مركز الرسائل"))
           .catch((e) => Toast.error(`تعذّر إرسال الإيصال: ${e.message}`));
       }
-    } else if (res.timeout) Toast.show("الدفعة قيد الانتظار، وستتم مزامنتها تلقائياً", { type: "warn" });
+    } else if (res.timeout) Toast.show("الدفعة قيد الانتظار، وستتم مزامنتها تلقائياً", { type: "warn", key });
   }));
-  modal = new Modal({ title: "تسجيل دفعة", body: form, footer: [h("button", { class: "btn btn--ghost", text: "إلغاء", type: "button", on: { click: () => modal.close() } }), save] });
+  const dirty = () => amount.value !== initial || method !== "cash" || [...form.querySelectorAll("input[name=note], input[name=reference]")].some((x) => x.value);
+  modal = new Modal({
+    title: `تسجيل دفعة: ${customer.name}`, size: "sm", isDirty: dirty,
+    subtitle: [h("span", { text: "حساب " }), h("span", { class: "num", text: String(Fmt.account(customer)) }), " · المستحقات ", dueText(balance)],
+    body: form,
+    footer: [save, h("button", { class: "btn btn--text", text: "إلغاء", type: "button", on: { click: () => modal.close() } })],
+  });
+  modal.element.querySelector(".modal__panel")?.classList.add("pay-sheet__panel");
   return modal.open();
 }
 
