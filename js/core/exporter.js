@@ -92,7 +92,7 @@ export class Exporter {
     const sum = (rows, k) => rows.reduce((a, r) => a + Number(r[k] || 0), 0);
     const paid = d.payments.filter((p) => !p["ملغاة"]);
     const t = new PdfTable({
-      company: app.store.state.company?.name, title: `تقرير ${label}`, logoImg: await PdfTable.logo(app.store.state.company),
+      company: app.store.state.company?.name, contact: app.store.state.company?.phone || "", title: `تقرير ${label}`, logoImg: await PdfTable.logo(app.store.state.company),
       subtitle: `من ${Fmt.date(from)} إلى ${Fmt.date(new Date(to.getTime() - 1))}`,
       info: [["الفواتير", `${d.readings.length} · ${Fmt.money(sum(d.readings, "الفاتورة"))}`], ["المحصّل", `${paid.length} دفعة · ${Fmt.money(sum(paid, "المبلغ"))}`],
         ["مجموع الديون", Fmt.money(sum(d.debts, "الرصيد"))], ["عدد المدينين", String(d.debts.length)]],
@@ -103,9 +103,9 @@ export class Exporter {
     for (const p of paid) { const k = p["رقم الحساب"]; byCust[k] ??= { name: p["الاسم"], cons: 0, inv: 0, paid: 0 }; byCust[k].paid += p["المبلغ"]; }
     const bal = Object.fromEntries(app.store.state.customers.map((c) => [c.account_no, Number(c.balance)]));
     for (const [acc, v] of Object.entries(byCust).sort((a, b) => Number(a[0]) - Number(b[0]))) {
-      t.row([acc, v.name, Fmt.num(v.cons), Fmt.money(v.inv), Fmt.money(v.paid), { text: Fmt.money(bal[acc] ?? 0), color: (bal[acc] ?? 0) > 0 ? PdfTable.colors.red : PdfTable.colors.text }]);
+      t.row([acc, v.name, Fmt.num(v.cons), Fmt.money(v.inv), Fmt.money(v.paid), { text: Fmt.money(bal[acc] ?? 0), weight: (bal[acc] ?? 0) > 0 ? 700 : 0 }]);
     }
-    t.row(["", "المجموع", Fmt.num(sum(d.readings, "الاستهلاك")), Fmt.money(sum(d.readings, "الفاتورة")), Fmt.money(sum(paid, "المبلغ")), ""], { bold: true, fill: "#FFF4DC" });
+    t.row(["", "المجموع", Fmt.num(sum(d.readings, "الاستهلاك")), Fmt.money(sum(d.readings, "الفاتورة")), Fmt.money(sum(paid, "المبلغ")), ""], { total: true });
     downloadFile(await t.toFile(`تقرير-${label}-${Fmt.isoDate()}.pdf`));
   }
 
@@ -207,7 +207,7 @@ export class Exporter {
     const m = (x) => (x === "" || x === null || x === undefined ? "" : Fmt.money(x));
     const t = new PdfTable({
       landscape: true, fontSize: 16,
-      company: company?.name, title: `كشف الدورة ${cycle.number}`, logoImg: await PdfTable.logo(company),
+      company: company?.name, contact: company?.phone || "", title: `كشف الدورة ${cycle.number}`, logoImg: await PdfTable.logo(company),
       subtitle: d.summary[2][1],
       info: d.summary.filter(([k]) => ["عدد المشتركين", "القراءات المسجّلة", "مجموع فواتير الدورة", "المحصّل خلال الدورة", "متبقي سابق", "إجمالي المستحق (المتبقي تحصيله)"].includes(k))
         .map(([k, v]) => [k.replace(" (المتبقي تحصيله)", ""), typeof v === "number" && !k.startsWith("عدد") && !k.startsWith("القراءات") ? Fmt.money(v) : String(v)]),
@@ -228,7 +228,7 @@ export class Exporter {
     }
     const s = d.totals;
     t.row(["", "المجموع", "", "", "", n(s["الكيلوات المستهلكة"]), "", m(s["المبلغ الفعلي"]), m(s["فرق الحد الأدنى"]), m(s["فاتورة الدورة"]),
-      m(s["متبقي سابق"]), m(s["المدفوع خلال الدورة"]), m(s["إجمالي المستحق"]), ""], { bold: true, fill: "#FFF4DC" });
+      m(s["متبقي سابق"]), m(s["المدفوع خلال الدورة"]), m(s["إجمالي المستحق"]), ""], { total: true });
     downloadFile(await t.toFile(`كشف-الدورة-${cycle.number}-${Fmt.isoDate()}.pdf`));
   }
 }

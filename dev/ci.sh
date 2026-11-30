@@ -13,8 +13,8 @@ step "1) ملفات الموقع محدّثة (sw.js / index.html)"
 node dev/sw-manifest.mjs >/dev/null
 git diff --exit-code -- sw.js index.html >/dev/null || { git diff --stat -- sw.js index.html; echo "❌ نسيت تشغيل: node dev/sw-manifest.mjs"; exit 1; }
 for f in $(git ls-files 'js/*.js' 'js/**/*.js' sw.js dev/*.mjs); do node --check "$f" 2>/dev/null || node --check --input-type=module < "$f"; done
-# رمز واحد لكل قرار: ما في لون مكتوب مباشرة برّا css/tokens.css (app.css القديم مستثنى لحد ما ينحذف)
-if grep -nE "#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(" $(ls css/*.css | grep -vE "css/(tokens|fonts|app)\.css"); then echo "❌ لون مكتوب مباشرة برّا tokens.css"; exit 1; fi
+# رمز واحد لكل قرار: ما في لون مكتوب مباشرة برّا css/tokens.css
+if grep -nE "#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(" $(ls css/*.css | grep -vE "css/(tokens|fonts)\.css"); then echo "❌ لون مكتوب مباشرة برّا tokens.css"; exit 1; fi
 node dev/size-check.mjs
 echo "✅"
 
