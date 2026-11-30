@@ -1,0 +1,66 @@
+/* الأساس: إعادة الضبط، العناصر، الأرقام، التركيز، تقليل الحركة */
+@layer reset {
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body, h1, h2, h3, h4, p, figure, dl, dd, ul, ol { margin: 0; }
+  ul[class], ol[class] { padding: 0; list-style: none; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  img { max-width: 100%; }
+  [hidden] { display: none !important; }
+}
+
+@layer base {
+  html { background: var(--bg); }
+  body {
+    font: 400 16px/1.625 var(--f-body);
+    color: var(--ink);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1, h2 { font-family: var(--f-head); font-weight: 700; }
+  a { color: inherit; }
+  ::selection { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+
+  /* التركيز الظاهر على كل عنصر تفاعلي (G4 §4) */
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* كل مبلغ وقراءة وتاريخ وهاتف: أرقام لاتينية جدولية معزولة الاتجاه (REQ-07) */
+  .num {
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum";
+  }
+
+  /* مخفي بصرياً، مقروء لقارئ الشاشة */
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+
+  /* الأيقونات الخطية */
+  .icon { flex: none; }
+}
+
+@layer utilities {
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms;
+      animation-iteration-count: 1;
+      transition-duration: .01ms;
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* شاشة الإقلاع والخطأ القاتل (قبل الهيكل) */
+@layer layout {
+  .boot, .fatal {
+    min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center;
+    gap: var(--s3); padding: var(--s5); text-align: center; background: var(--bg); color: var(--ink);
+  }
+  .boot__text { font: 700 30px/1 var(--f-head); }
+}

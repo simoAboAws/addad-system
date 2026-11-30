@@ -1,12 +1,14 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
 // ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
 //    (بيحدّث كمان روابط modulepreload بـ index.html).
-const VERSION = "addad-eb05fe1b3b";
+const VERSION = "addad-a10337a33b";
 const SHELL = [
   "./",
   "manifest.webmanifest",
   "css/app.css",
+  "css/base.css",
   "css/fonts.css",
+  "css/tokens.css",
   "js/config.js",
   "js/core/api.js",
   "js/core/billing.js",
@@ -53,19 +55,19 @@ const SHELL = [
   "vendor/qrcode.min.js",
   "vendor/supabase.js",
   "vendor/xlsx.full.min.js",
+  "fonts/alexandria-arabic-700.woff2",
+  "fonts/alexandria-latin-700.woff2",
   "fonts/plex-arabic-arabic-400.woff2",
-  "fonts/plex-arabic-arabic-500.woff2",
-  "fonts/plex-arabic-arabic-600.woff2",
   "fonts/plex-arabic-arabic-700.woff2",
   "fonts/plex-arabic-latin-400.woff2",
-  "fonts/plex-arabic-latin-500.woff2",
-  "fonts/plex-arabic-latin-600.woff2",
   "fonts/plex-arabic-latin-700.woff2",
   "icons/apple-touch-icon.png",
+  "icons/favicon-32.png",
   "icons/favicon.svg",
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/icon-maskable-512.png",
+  "icons/mark.svg",
 ];
 
 self.addEventListener("install", (event) => {

@@ -1,7 +1,8 @@
-// يطبّق الوضع الداكن/الفاتح قبل رسم الصفحة (ملف خارجي بسبب CSP)
+// يطبّق المظهر قبل رسم الصفحة (ملف خارجي بسبب CSP). الفاتح افتراضي (قرار المالك، G4)، والداكن باختيار المستخدم فقط.
 (function () {
-  try {
-    var t = localStorage.getItem("addad.theme");
-    if (t === "dark" || t === "light") document.documentElement.setAttribute("data-theme", t);
-  } catch (e) { /* تخزين غير متاح */ }
+  var t = "light";
+  try { if (localStorage.getItem("addad.theme") === "dark") t = "dark"; } catch (e) { /* تخزين غير متاح */ }
+  document.documentElement.setAttribute("data-theme", t);
+  var m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", t === "dark" ? "#0B0C0E" : "#FFFFFF");
 })();

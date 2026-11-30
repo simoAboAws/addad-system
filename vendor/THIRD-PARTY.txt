@@ -4,3 +4,7 @@
 - xlsx.full.min.js   — SheetJS Community (Apache-2.0) https://sheetjs.com
 - qrcode.min.js      — qrcode-generator, Kazuhiko Arase (MIT) https://github.com/kazuhikoarase/qrcode-generator
 - jsQR.min.js        — jsQR, Cosmo Wolfe (Apache-2.0) https://github.com/cozmo/jsQR
+
+الخطوط (fonts/، مقلّصة بـ dev/subset-fonts.py من github.com/google/fonts):
+- plex-arabic-*      — IBM Plex Sans Arabic، IBM Corp. (OFL-1.1)          fonts/OFL-LICENSE.txt   ofl/ibmplexsansarabic
+- alexandria-*-700   — Alexandria v5.100، The Alexandria Project Authors (OFL-1.1)  fonts/OFL-Alexandria.txt   ofl/alexandria

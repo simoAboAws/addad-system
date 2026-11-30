@@ -2,6 +2,7 @@
 //   CHROMIUM=... node perf.mjs [user] [pass]
 // 1) أول زيارة لحد ما تظهر شاشة الدخول  2) من «دخول» لحد ما تظهر الرئيسية
 // 3) فتح التطبيق مرة ثانية (مسجّل دخول، والـ Service Worker شغّال) لحد ما تظهر الرئيسية
+// المعالج مُبطّأ ×4 افتراضياً (جوال متوسط، ميزانية G5: ≤ 200ms للفتح المتكرر). CPU=1 لإلغاء الإبطاء.
 import { chromium, devices } from "playwright";
 
 const SITE = process.env.SITE ?? "http://localhost:8080/";
@@ -9,6 +10,8 @@ const [user = "ahmad", pass = "ahmad1234"] = process.argv.slice(2);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 const ctx = await browser.newContext({ ...devices["Pixel 7"], locale: "ar" });
 const p = await ctx.newPage();
+const CPU = Number(process.env.CPU ?? 4);
+if (CPU > 1) await (await ctx.newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate: CPU });
 let requests = 0;
 ctx.on("request", () => requests++);
 const ms = (t) => `${(performance.now() - t).toFixed(0)}ms`;
@@ -35,5 +38,5 @@ for (let i = 0; i < 3; i++) {
   warmRuns.push(`${ms(t)} (${requests} طلب)`);
   await p.waitForTimeout(1500);
 }
-console.log(JSON.stringify({ "أول زيارة ← شاشة الدخول": `${cold} (${coldReq} طلب)`, "دخول ← الرئيسية": `${login} (${loginReq} طلب)`, "فتح من جديد ← الرئيسية": warmRuns }, null, 2));
+console.log(JSON.stringify({ "إبطاء المعالج": `×${CPU}`, "أول زيارة ← شاشة الدخول": `${cold} (${coldReq} طلب)`, "دخول ← الرئيسية": `${login} (${loginReq} طلب)`, "فتح من جديد ← الرئيسية": warmRuns }, null, 2));
 await browser.close();

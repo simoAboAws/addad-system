@@ -48,4 +48,7 @@ PGHOST=localhost PGPORT=54329 POSTGREST_BIN=/path/to/postgrest dev/ci.sh
 - Realtime مش مقلّد (أخطاء WebSocket بالكونسول طبيعية هون).
 - Web Push: pg_net مقلّد (طابور `net._mock_queue` بتبعته البوابة)، وخدمة Push مقلّدة على المنفذ 54327 (`/__log`).
   المتصفح الـ headless ما عنده FCM، فـ push-e2e.mjs بيستبدل `pushManager.subscribe` باشتراك على `https://push.mock`.
-- `make-icons.mjs` بيولّد أيقونات PNG من `icons/favicon.svg`.
+- `make-icons.mjs` بيولّد أيقونات PNG من `icons/mark.svg` (الرمز الكامل) و`icons/favicon.svg` (المبسّط).
+- `subset-fonts.py` بيقلّص الخطوط بـ `fonts/` من ملفات google/fonts الأصلية (fontTools + brotli).
+- `size-check.mjs` (بـ ci.sh): مجموع ملفات SHELL ما بيتجاوز خط الأساس + 60KB.
+- `perf.mjs` بيبطّئ المعالج ×4 افتراضياً (`CPU=1` لإلغائه).

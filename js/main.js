@@ -244,9 +244,9 @@ class App {
     this.showLogin();
   }
 
+  /** الفاتح افتراضي (theme-boot.js)، والداكن باختيار المستخدم */
   get isDark() {
-    const t = document.documentElement.getAttribute("data-theme");
-    return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    return document.documentElement.getAttribute("data-theme") === "dark";
   }
 
   /** تبديل الوضع الداكن/الفاتح بانتقال سلس (View Transitions لو مدعوم، وإلا انتقال ألوان) */
@@ -256,7 +256,7 @@ class App {
     const apply = () => {
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("addad.theme", next); } catch { /* */ }
-      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#070F1D" : "#0B1F3A");
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content", next === "dark" ? "#0B0C0E" : "#FFFFFF");
       document.dispatchEvent(new CustomEvent("themechange", { detail: { theme: next } }));
     };
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) { apply(); return; }

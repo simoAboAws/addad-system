@@ -1,3 +1,6 @@
+/* ⚠️ التصميم القديم، مؤقت داخل طبقة legacy (أقل أولوية من كل الطبقات الجديدة بـ tokens.css).
+   كل زيادة من إعادة التصميم بتشيل منه الأقسام اللي استبدلتها، وR8 بيحذفه كله. */
+@layer legacy {
 /* ============================================================
    عدّاد — التصميم (نظام موحّد: ألوان محايدة، انحناءات، ظلال، حركة)
    كحلي #0B1F3A للأزرار الرئيسية + كهرماني #FFB020 لإجراء القراءة فقط.
@@ -148,9 +151,6 @@ pre { font-family: var(--font); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mobile-only { display: none; }
 
-.boot, .fatal { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; background: var(--navy); color: #fff; text-align: center; padding: 24px; }
-.boot__logo { animation: pulse 1.4s ease-in-out infinite; }
-.boot__text { font-size: 22px; font-weight: 700; }
 .fatal { background: var(--bg); color: var(--text); }
 @keyframes pulse { 50% { transform: scale(.92); opacity: .7; } }
 
@@ -942,3 +942,4 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .round__by-at { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 2px; }
 .alert--info { background: color-mix(in srgb, var(--teal) 10%, var(--surface)); color: var(--text); }
 .round__intro { margin-block: 8px; }
+} /* @layer legacy */

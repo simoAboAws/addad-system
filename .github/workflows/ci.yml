@@ -54,6 +54,8 @@ jobs:
 
   publish:
     needs: test
+    # النشر من main بس: تشغيل يدوي (workflow_dispatch) على فرع ثاني بيفحص وما بينشر (G5)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
