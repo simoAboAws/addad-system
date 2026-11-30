@@ -5,7 +5,7 @@
 | البوابة | النطاق | الوثيقة | الحالة | التاريخ | نص موافقة المالك ومكانها |
 | --- | --- | --- | --- | --- | --- |
 | G1 Discovery | REQ-01 إلى REQ-07 (إعادة تصميم الواجهة) | [واجهة عدّاد: التدقيق وبطاقة G1](https://claude.ai/artifact/Fz4tScptJyfRA8tqjqswDb) (نسخة 30/11) | APPROVED | 2026-11-30 | «موافق على G1» ، اختيار المالك على بطاقة القرار «هل توافق على بطاقة G1 لإعادة تصميم واجهة عدّاد من البداية؟» في محادثة المشروع |
-| G2 IA | | | IN PROGRESS | | |
+| G2 IA | خريطة الموقع والتنقل وهرمية الإجراءات والرحلات والتسميات | docs/03-architecture/G2-information-architecture.md | READY FOR REVIEW | | |
 | G3 UX | | | NOT STARTED | | |
 | G4 UI | | | NOT STARTED | | |
 | G5 Tech | | | NOT STARTED | | |
