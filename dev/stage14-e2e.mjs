@@ -71,9 +71,9 @@ async function open(size, user) {
 }
 const visibleAboveBar = (p) => p.evaluate(() => {
   const s = document.querySelector(".round__save").getBoundingClientRect();
+  // الشريط السفلي صار بوزن واحد بلا زر دائري بارز (G2)، فالحد هو أعلى الشريط نفسه
   const bar = document.querySelector(".bottombar")?.getBoundingClientRect();
-  const bubble = document.querySelector(".bottombar__bubble")?.getBoundingClientRect();
-  const limit = Math.min(bar?.top ?? innerHeight, bubble?.top ?? innerHeight, innerHeight);
+  const limit = Math.min(bar?.top ?? innerHeight, innerHeight);
   return s.top >= 0 && s.bottom <= limit;
 });
 

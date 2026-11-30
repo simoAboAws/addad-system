@@ -152,7 +152,7 @@ export class MessagesView {
     } catch (e) {
       Toast.error(e.message);
     } finally {
-      t.remove();
+      Toast.dismiss(t);
       await Promise.all([this.#load(), store.refresh().catch(() => {})]);
     }
   }

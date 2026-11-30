@@ -1,0 +1,117 @@
+/* المكوّنات المشتركة (G4 §4): الإشعار، الحوار/اللوحة، التوقيع، القوائم، مجموعة الاختيار، الأزرار الجديدة */
+@layer components {
+  /* ---------- الأزرار (الأساسي أسود، الثانوي بإطار، النصّي، الخطر) ---------- */
+  .btn--danger-outline { background: transparent; color: var(--alert); border: 1.5px solid var(--alert); }
+
+  /* ---------- الإشعار العائم: إشعار واحد ظاهر ---------- */
+  .toasts {
+    position: fixed; z-index: 100; inset-inline: var(--s3);
+    bottom: calc(var(--nav-h) + var(--safe-b) + var(--s2));
+    display: grid; pointer-events: none;
+  }
+  @media (min-width: 600px) and (min-height: 500px) {
+    .toasts { inset-inline-start: auto; inset-inline-end: var(--s5); bottom: var(--s5); width: 360px; }
+  }
+  /* القراءات: الإشعار فوق لوحة الأرقام وزر الحفظ، ما بيغطيهم أبداً */
+  @media (max-width: 599px), (max-height: 499px) {
+    .shell[data-view="round"] ~ .toasts, body:has(.shell[data-view="round"]) > .toasts { bottom: calc(var(--nav-h) + var(--safe-b) + 216px + 56px + var(--s3)); }
+  }
+  /* فوق حوار أو لوحة مفتوحة: فوق حافتها العليا */
+  .modal__panel > .toasts { position: absolute; inset-inline: var(--s3); bottom: calc(100% + var(--s2)); width: auto; }
+  .toast {
+    pointer-events: auto; display: flex; align-items: center; gap: 10px; min-height: var(--tap);
+    padding: 10px var(--s4); border-radius: var(--r-ctl); border: 1px solid var(--inv-edge);
+    background: var(--inv); color: var(--on-inv); box-shadow: var(--sh-dlg);
+    font-size: 16px; line-height: 1.5;
+    opacity: 0; transform: translateY(8px);
+    transition: opacity var(--d-out) var(--ease-std), transform var(--d-out) var(--ease-std);
+  }
+  .toast.is-in { opacity: 1; transform: none; transition-duration: var(--d-in); }
+  .toast__icon { color: var(--on-inv); }
+  .toast--ok .toast__icon { color: var(--inv-ok); }
+  .toast--error .toast__icon, .toast--warn .toast__icon { color: var(--inv-alert); }
+  .toast__icon .icon__knock { stroke: var(--inv); }
+  .toast__text { flex: 1; min-width: 0; }
+  .toast__action, .toast__close {
+    flex: none; min-height: var(--tap-min); min-width: var(--tap-min); display: grid; place-items: center;
+    padding: 0 10px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--on-inv); cursor: pointer;
+  }
+  .toast__action { font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+  .toast:has(.toast__close) { padding-inline-end: var(--s1); }
+  .toast__action:focus-visible, .toast__close:focus-visible { outline-color: var(--on-inv); outline-offset: -2px; }
+
+  /* ---------- الحوار / اللوحة السفلية ---------- */
+  .modal {
+    position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+    margin: 0; padding: 0; border: 0; background: transparent; color: var(--ink); overflow: hidden;
+  }
+  .modal[open] { display: flex; align-items: flex-end; justify-content: center; }
+  .modal::backdrop { background: transparent; }
+  .modal__backdrop { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity var(--d-out) var(--ease-std); }
+  .modal.is-open .modal__backdrop { opacity: 1; transition-duration: var(--d-in); }
+  .modal__panel {
+    position: relative; width: 100%; max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
+    background: var(--bg); border-radius: var(--r-dlg) var(--r-dlg) 0 0; box-shadow: var(--sh-sheet);
+    padding: var(--s2) 0 var(--safe-b);
+    opacity: 0; transform: translateY(24px);
+    transition: transform var(--d-out) var(--ease-std), opacity var(--d-out) var(--ease-std);
+  }
+  .modal__panel::before { content: ""; flex: none; align-self: center; width: 32px; height: 4px; border-radius: 2px; background: var(--hair); }
+  .modal.is-open .modal__panel { opacity: 1; transform: none; transition-duration: var(--d-in); }
+  .modal__head { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s2) var(--s1) var(--s4); }
+  .modal__title { flex: 1; min-width: 0; font: 700 19px/1.5 var(--f-head); }
+  .modal__title:focus { outline: none; }
+  .modal__close { flex: none; width: var(--tap-min); height: var(--tap-min); display: grid; place-items: center; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); cursor: pointer; }
+  .modal__body { padding: var(--s1) var(--s4) var(--s4); overflow-y: auto; overscroll-behavior: contain; }
+  .modal__foot { display: flex; gap: var(--s2); padding: var(--s3) var(--s4) var(--s4); border-top: 1px solid var(--hair); }
+  .modal__foot .btn { flex: 1; }
+  @media (min-width: 600px) and (min-height: 500px) {
+    .modal[open] { align-items: center; padding: var(--s5); }
+    .modal__panel { max-width: 560px; border-radius: var(--r-dlg); box-shadow: var(--sh-dlg); padding-top: var(--s3); transform: translateY(8px) scale(.98); }
+    .modal__panel::before { display: none; }
+    .modal__panel--sm { max-width: 440px; }
+    .modal__panel--lg { max-width: 760px; }
+    .modal__foot .btn { flex: none; min-width: 120px; }
+    .modal__foot { justify-content: flex-end; }
+  }
+
+  /* ---------- التوقيع «بواسطة عدّاد» ---------- */
+  .signature { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1.5; color: var(--ink-2); white-space: nowrap; }
+  .signature__mark { flex: none; }
+  .signature__extra { margin-inline-start: var(--s1); }
+
+  /* ---------- القوائم (المزيد): صفوف بلا بطاقات ---------- */
+  .menu-group { display: grid; }
+  .menu-group__title { font: 700 15px/24px var(--f-head); color: var(--ink-2); margin-bottom: var(--s1); }
+  .menu { display: grid; margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--ink); }
+  .menu > li { border-bottom: 1px solid var(--hair); }
+  .menu > li > .install-box[hidden], .menu > li:has(> .install-box[hidden]) { display: none; }
+  .menu-item {
+    display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 56px; padding: 0 var(--s1);
+    border: 0; background: transparent; color: var(--ink); font-size: 16px; text-align: start; text-decoration: none; cursor: pointer;
+  }
+  .menu-item > .icon:first-child { color: var(--ink-2); }
+  .menu-item > span { flex: 1; min-width: 0; }
+  .menu-item__chev { color: var(--ink-2); }
+  .menu-item--danger, .menu-item--danger > .icon:first-child { color: var(--alert); }
+  .menu-item--static { cursor: default; }
+  .menu-item--static > span { flex: 1; }
+  .install-box .menu-item { min-height: 56px; }
+  .account-line { display: grid; gap: 2px; padding: var(--s2) 0 var(--s3); }
+  .account-line__meta { font-size: 14px; color: var(--ink-2); }
+  .more { gap: var(--s5); }
+  .more > .signature { padding: var(--s2) 0; }
+
+  /* حساب (القائمة الجانبية) */
+  .account { display: grid; }
+  .account > div { display: flex; justify-content: space-between; gap: var(--s3); min-height: var(--tap-min); align-items: center; border-bottom: 1px solid var(--hair); }
+  .account dt { color: var(--ink-2); }
+  .account dd { font-weight: 700; margin: 0; }
+
+  /* ---------- مجموعة اختيار (المظهر، طريقة الدفع) ---------- */
+  .seg { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: var(--r-ctl); overflow: hidden; }
+  .seg__opt { min-height: var(--tap-min); min-width: 64px; padding: 0 var(--s4); border: 0; background: transparent; color: var(--ink); font-size: 15px; cursor: pointer; }
+  .seg__opt + .seg__opt { border-inline-start: 1px solid var(--line); }
+  .seg__opt[aria-checked="true"] { background: var(--ink); color: var(--bg); font-weight: 700; }
+  .seg__opt:focus-visible { outline-offset: -4px; outline-color: var(--mark); }
+}

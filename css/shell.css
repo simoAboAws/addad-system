@@ -1,0 +1,162 @@
+/* الهيكل للأجهزة الثلاثة (G4 §4–§5، G3 2-أ)
+   جوال < 600 (أو أفقي أقل من 500 ارتفاعاً) · آيباد عمودي 600–1023 (شريط ضيق 88) · عريض ≥ 1024 (قائمة 264) */
+@layer layout {
+  .shell { min-height: 100vh; min-height: 100dvh; }
+  .shell__content { min-width: 0; }
+  .sidebar, .rail { display: none; }
+
+  /* ---------- الشريط العلوي ---------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 20;
+    display: flex; align-items: center; gap: var(--s2);
+    min-height: calc(var(--top-h) + var(--safe-t)); padding: var(--safe-t) var(--page-x) 0;
+    background: var(--bg); border-bottom: 1px solid var(--hair);
+  }
+  .topbar__brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s2); }
+  .topbar__company { min-width: 0; font-weight: 700; font-size: 16px; line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar__title { display: none; }
+  .topbar__title:focus, .page-head__title:focus { outline: none; }
+  .topbar__end { display: flex; align-items: center; gap: var(--s1); }
+  .topbar__who { display: none; }
+  .topbar__bell { position: relative; width: var(--tap-min); height: var(--tap-min); display: grid; place-items: center; color: var(--ink); border-radius: var(--r-ctl); }
+  .topbar__dot { position: absolute; top: 10px; inset-inline-end: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--mark); box-shadow: 0 0 0 2px var(--bg); display: none; }
+  .topbar__bell.has-dot .topbar__dot { display: block; }
+
+  /* تخطَّ إلى المحتوى: مخفي لحد ما ياخد التركيز */
+  .skip {
+    position: absolute; inset-inline-start: var(--s2); top: var(--s2); z-index: 40;
+    min-height: var(--tap-min); padding: 0 var(--s4); border: 0; border-radius: var(--r-ctl);
+    background: var(--pri); color: var(--on-pri); font-weight: 700; transform: translateY(-200%);
+  }
+  .skip:focus-visible { transform: none; }
+
+  /* شارة المزامنة: هدف 44، النص 14 ink-2 */
+  .sync-badge {
+    display: inline-flex; align-items: center; gap: var(--s1); min-height: var(--tap-min); min-width: var(--tap-min);
+    justify-content: center; padding: 0 var(--s1); border: 0; border-radius: var(--r-ctl); background: transparent;
+    color: var(--ink-2); font-size: 14px; line-height: 1.3; white-space: nowrap; cursor: pointer;
+  }
+  .sync-badge--error { color: var(--alert); font-weight: 700; }
+  .sync-badge--off .icon { color: var(--ink); }
+  .sync-badge__count { display: none; }
+  .sync-badge.is-syncing .icon { animation: sync-spin 1.2s linear infinite; }
+  @keyframes sync-spin { to { transform: rotate(-360deg); } }
+  @media (prefers-reduced-motion: reduce) { .sync-badge.is-syncing .icon { animation: none; } }
+  @media (max-width: 359px) {
+    .sync-badge__text { display: none; }
+    .sync-badge__count { display: inline; }
+  }
+
+  /* هوية الشركة: إطار ثابت النسبة، بلا خلفية ولا إطار، والصورة بلا قصّ */
+  .brand-frame { flex: none; display: grid; place-items: center; }
+  .brand-frame img { width: 100%; height: 100%; object-fit: contain; }
+  .brand-frame--32 { width: 32px; height: 32px; }
+  .brand-frame--40 { width: 40px; height: 40px; }
+  .brand-frame--56 { width: 56px; height: 56px; }
+
+  /* قراءة فقط / تنبيه الاشتراك: شريط ثابت تحت العلوي، لا يُغلق */
+  .banner {
+    display: flex; align-items: flex-start; gap: var(--s2); padding: var(--s2) var(--page-x);
+    background: var(--surf); color: var(--ink); font-size: 14px; line-height: 1.6; border-bottom: 1px solid var(--hair);
+  }
+  .banner .icon { margin-top: 3px; }
+  .banner--warn .icon { color: var(--part); }
+
+  /* عنوان الصفحة (= اسم البند) */
+  .page-head { padding: var(--s3) var(--page-x) 0; }
+  .page-head__title { font: 700 22px/32px var(--f-head); }
+
+  /* المحتوى */
+  .main {
+    padding: var(--s3) var(--page-x) calc(var(--nav-h) + var(--safe-b) + var(--s5));
+    max-width: 1400px; margin: 0 auto; overflow-x: clip;
+  }
+  .page { display: grid; gap: var(--s4); min-width: 0; }
+  .page > *, .page--split > *, .list-pane, .detail-pane { min-width: 0; }
+
+  /* ---------- الشريط السفلي (جوال) ---------- */
+  .bottombar {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 30; display: flex;
+    height: calc(var(--nav-h) + var(--safe-b)); padding-bottom: var(--safe-b);
+    background: var(--bg); border-top: 1px solid var(--line);
+  }
+  .bottombar__link {
+    flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: var(--ink-2); font-size: 14px; line-height: 1.25; text-decoration: none;
+  }
+  .bottombar__link .icon { margin-bottom: 1px; }
+  .bottombar__link::after { content: ""; width: 6px; height: 6px; margin-top: 2px; background: transparent; }
+  .bottombar__link.is-active { color: var(--ink); font-weight: 700; }
+  .bottombar__link.is-active::after { background: var(--mark); }
+  .bottombar__link:focus-visible { outline-offset: -3px; }
+
+  /* ---------- آيباد عمودي: شريط ضيق 88 ---------- */
+  @media (min-width: 600px) and (min-height: 500px) {
+    .shell { display: grid; grid-template-columns: 88px minmax(0, 1fr); }
+    .bottombar { display: none; }
+    .rail {
+      display: flex; flex-direction: column; align-items: stretch; gap: var(--s1);
+      position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
+      padding: calc(var(--s3) + var(--safe-t)) 0 var(--s3); background: var(--surf);
+    }
+    .rail__head { display: grid; place-items: center; min-height: 56px; margin-bottom: var(--s2); }
+    .rail__initial { width: 40px; height: 40px; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: var(--r-ctl); font: 700 18px/1 var(--f-head); }
+    .rail__link {
+      position: relative; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      color: var(--ink-2); font-size: 14px; line-height: 1.25; text-decoration: none; text-align: center;
+    }
+    .rail__link.is-active { color: var(--ink); font-weight: 700; background: var(--bg); }
+    .rail__link.is-active::before { content: ""; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 3px; background: var(--ink); }
+    .rail__link:focus-visible { outline-offset: -3px; }
+    .topbar .brand-frame { display: none; }
+    .page-head__title { font-size: 24px; line-height: 36px; }
+    .main { padding-bottom: var(--s6); }
+  }
+
+  /* ---------- عريض ≥ 1024: القائمة الجانبية الكاملة ---------- */
+  @media (min-width: 1024px) and (min-height: 500px) {
+    .shell { grid-template-columns: 264px minmax(0, 1fr); }
+    .rail { display: none; }
+    .sidebar {
+      display: flex; flex-direction: column; gap: 2px;
+      position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
+      padding: calc(var(--s4) + var(--safe-t)) var(--s3) var(--s3); background: var(--surf);
+    }
+    .sidebar__head { display: flex; align-items: center; gap: var(--s3); padding: var(--s1) var(--s2) var(--s4); margin-bottom: var(--s2); border-bottom: 1px solid var(--hair); }
+    .sidebar__company {
+      font-weight: 700; font-size: 17px; line-height: 1.4; min-width: 0;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .sidebar__group { display: grid; gap: 2px; }
+    .sidebar__group-title { padding: var(--s4) var(--s3) var(--s1); font: 700 14px/1.5 var(--f-head); color: var(--ink-2); }
+    .sidebar__link {
+      display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: var(--tap-min); padding: 0 var(--s3);
+      border: 0; border-inline-start: 3px solid transparent; border-radius: var(--r-ctl); background: transparent;
+      color: var(--ink); font-size: 16px; line-height: 1.4; text-align: start; text-decoration: none; cursor: pointer;
+    }
+    .sidebar__link .icon { color: var(--ink-2); }
+    .sidebar__link:hover { background: var(--bg); }
+    .sidebar__link.is-active { background: var(--bg); font-weight: 700; border-inline-start-color: var(--ink); border-start-start-radius: 0; border-end-start-radius: 0; }
+    .sidebar__link.is-active .icon { color: var(--ink); }
+    .sidebar__foot { margin-top: auto; padding-top: var(--s2); border-top: 1px solid var(--hair); display: grid; gap: 2px; }
+    .sidebar__foot .signature { padding: var(--s3); }
+
+    .topbar { gap: var(--s4); }
+    .topbar__brand { display: none; }
+    .topbar__title { display: block; flex: 1; min-width: 0; font: 700 26px/36px var(--f-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar__end { gap: var(--s2); }
+    .topbar__who { display: grid; font-size: 14px; line-height: 1.3; color: var(--ink-2); text-align: start; }
+    .topbar__who strong { color: var(--ink); font-size: 16px; }
+    .page-head { display: none; }
+    .main { padding: var(--s5) var(--page-x) var(--s7); }
+  }
+  /* آيباد أفقي (لمس): قائمة 240 وأهداف 48 */
+  @media (min-width: 1024px) and (min-height: 500px) and (pointer: coarse) {
+    .shell { grid-template-columns: 240px minmax(0, 1fr); }
+    .sidebar__link { min-height: var(--tap); }
+  }
+
+  @media print {
+    .rail, .skip, .page-head { display: none; }
+  }
+}

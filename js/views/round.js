@@ -67,6 +67,7 @@ export class RoundView {
   }
 
   get element() { return this.#el; }
+  get viewName() { return "round"; }
 
   /** مفتاح الوضع: الدورة الحالية أو الجولة الافتتاحية (تغيّره = إعادة رسم) */
   #modeKey() { return this.#opening ? "opening" : (this.#app.store.state.cycle?.id ?? null); }

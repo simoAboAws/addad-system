@@ -1,63 +1,171 @@
 // مكوّنات الواجهة المشتركة: تنبيهات، نوافذ، نماذج، لوحة أرقام
-import { h, icon, clear } from "../core/dom.js";
+import { h, icon, clear, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 
-// ---------- Toast ----------
-export class Toast {
-  static show(text, { type = "info", timeout = 3500, action = null } = {}) {
-    const host = document.getElementById("toasts");
-    const el = h("div", { class: `toast toast--${type}`, attrs: { role: "status" } },
-      h("span", { class: "toast__text", text }),
-      action && h("button", { class: "toast__action", text: action.label, on: { click: () => { action.run(); el.remove(); } } }));
-    host.append(el);
-    // ما بنخلي أكثر من تنبيهين فوق بعض
-    const all = [...host.children];
-    all.slice(0, Math.max(0, all.length - 2)).forEach((t) => t.remove());
-    requestAnimationFrame(() => el.classList.add("is-in"));
-    if (timeout) setTimeout(() => { el.classList.remove("is-in"); setTimeout(() => el.remove(), 300); }, timeout);
-    return el;
+// ---------- الإشعارات (G3 3-أ) ----------
+// طابور واحد: إشعار واحد ظاهر، والبقية بالطابور (حد 3، والأقدم بيسقط). نفس المفتاح = تحديث النص والمؤقت بدل التكرار.
+// النجاح والمعلومة 4 ثوانٍ، والخطأ بيضل لحد ما يتسكّر. المؤقت بيوقف مع المرور أو التركيز.
+// قارئ الشاشة: منطقتان ثابتتان (polite للنجاح، alert للخطأ)، والإشعار ما بياخد التركيز.
+// فوق حوار مفتوح: المنطقة بتنتقل لجوّا الحوار (طبقة top layer) وبتظهر فوق حافته العليا.
+export class Notices {
+  static #queue = [];
+  static #current = null; // { key, text, type, timeout, action, el, timer }
+  static #region = null;
+  static #live = null;
+
+  static #host() {
+    if (!Notices.#region) {
+      Notices.#region = document.getElementById("toasts") ?? document.body.appendChild(h("div", { id: "toasts" }));
+      Notices.#region.className = "toasts";
+      Notices.#region.removeAttribute("aria-live");
+      Notices.#live = {
+        polite: h("div", { class: "sr-only", attrs: { role: "status" } }),
+        alert: h("div", { class: "sr-only", attrs: { role: "alert" } }),
+      };
+      document.body.append(Notices.#live.polite, Notices.#live.alert);
+    }
+    return Notices.#region;
   }
-  static ok(t) { return Toast.show(t, { type: "ok" }); }
-  static error(t) { return Toast.show(t, { type: "error", timeout: 6000 }); }
+
+  /** @returns {HTMLElement|null} عنصر الإشعار الظاهر (أو null إذا انحط بالطابور) */
+  static show(text, { type = "info", timeout, action = null, key = null } = {}) {
+    Notices.#host();
+    const n = { key: key ?? `${type}:${text}`, text, type, action, timeout: timeout ?? (type === "error" ? 0 : 4000) };
+    const cur = Notices.#current;
+    if (cur && cur.key === n.key) { Object.assign(cur, n); Notices.#draw(cur); return cur.el; }
+    const q = Notices.#queue.findIndex((x) => x.key === n.key);
+    if (q >= 0) { Notices.#queue[q] = n; return null; }
+    if (!cur) { Notices.#present(n); return n.el; }
+    Notices.#queue.push(n);
+    if (Notices.#queue.length > 3) Notices.#queue.shift();
+    // الظاهر مؤقّت: بيكمّل وقته. الظاهر ثابت (خطأ): بيضل لحد ما يتسكّر، إلا إذا انعرض 4 ثوانٍ على الأقل فبيفسح للجديد
+    if (!cur.timeout && Date.now() - cur.since >= 4000) Notices.#dismiss(cur);
+    return null;
+  }
+
+  static ok(t) { return Notices.show(t, { type: "ok" }); }
+  static error(t) { return Notices.show(t, { type: "error" }); }
+
+  /** إخفاء إشعار معيّن (مثلاً «جارٍ الإرسال…» بعد ما يخلص) */
+  static dismiss(el) {
+    if (Notices.#current?.el === el) Notices.#dismiss(Notices.#current);
+    else Notices.#queue = Notices.#queue.filter((x) => x.el !== el);
+  }
+
+  static #present(n) {
+    Notices.#current = n;
+    n.since = Date.now();
+    n.el = h("div", { class: `toast toast--${n.type}` });
+    n.el.addEventListener("pointerenter", () => Notices.#pause(n));
+    n.el.addEventListener("pointerleave", () => Notices.#arm(n));
+    n.el.addEventListener("focusin", () => Notices.#pause(n));
+    n.el.addEventListener("focusout", () => Notices.#arm(n));
+    Notices.#region.append(n.el);
+    Notices.#draw(n);
+    requestAnimationFrame(() => n.el.classList.add("is-in"));
+  }
+
+  static #draw(n) {
+    const err = n.type === "error";
+    n.el.className = `toast toast--${n.type} ${n.el.classList.contains("is-in") ? "is-in" : ""}`;
+    mount(n.el,
+      icon(err ? "st-lt" : n.type === "ok" ? "st-ok" : n.type === "warn" ? "alert" : "g-bell", 20, "toast__icon"),
+      h("span", { class: "toast__text", text: n.text }),
+      n.action && h("button", { class: "toast__action", type: "button", text: n.action.label, on: { click: () => { n.action.run(); Notices.#dismiss(n); } } }),
+      (err || !n.timeout) && h("button", { class: "toast__close", type: "button", attrs: { "aria-label": "إغلاق الإشعار" }, on: { click: () => Notices.#dismiss(n) } }, icon("g-x", 20)));
+    const live = Notices.#live[err ? "alert" : "polite"];
+    live.textContent = "";
+    setTimeout(() => { live.textContent = n.text; }, 60);
+    Notices.#arm(n);
+  }
+
+  static #pause(n) { clearTimeout(n.timer); }
+
+  static #arm(n) {
+    clearTimeout(n.timer);
+    if (n.timeout) n.timer = setTimeout(() => Notices.#dismiss(n), n.timeout);
+  }
+
+  static #dismiss(n) {
+    clearTimeout(n.timer);
+    if (Notices.#current !== n) return;
+    Notices.#current = null;
+    n.el.classList.remove("is-in");
+    setTimeout(() => {
+      n.el.remove();
+      const next = Notices.#queue.shift();
+      if (next) Notices.#present(next);
+    }, 160);
+  }
+
+  /** المنطقة بتتبع أعلى حوار مفتوح (عشان تضل فوقه)، وإلا بترجع للصفحة */
+  static reparent() {
+    const region = Notices.#host();
+    const top = [...document.querySelectorAll("dialog.modal[open]")].pop()?.querySelector(".modal__panel");
+    const target = top ?? document.body;
+    if (region.parentElement !== target) target.append(region);
+  }
 }
 
-// ---------- Modal / Bottom sheet ----------
+/** الاسم القديم: كل الشاشات بتستعمل Toast.show / ok / error */
+export { Notices as Toast };
+
+// ---------- الحوار / اللوحة السفلية (على <dialog> الأصلي) ----------
+// showModal بيعطي حبس التركيز وEsc وطبقة فوق الكل. الجوال: لوحة من تحت، والآيباد والكمبيوتر: حوار بالنص.
+// التركيز: أول حقل (آيباد/كمبيوتر)، أو عنوان الحوار على الجوال (بدون ما تطلع لوحة المفاتيح)، أو «إلغاء» بالخطر.
+// عند الإغلاق بيرجع التركيز للزر اللي فتحه. الصنف modal والحالة is-open ثابتين (الاختبارات بتعتمد عليهم).
+let dialogSeq = 0;
 export class Modal {
   #el;
+  #title;
   #resolve;
   #onClose;
+  #opener = null;
+  #initial = null;
+  #closed = false;
 
   constructor({ title, body, footer = null, size = "md", onClose = null, dismissible = true }) {
     this.#onClose = onClose;
-    const closeBtn = dismissible && h("button", { class: "icon-btn", attrs: { "aria-label": "إغلاق" }, on: { click: () => this.close() } }, icon("x"));
-    this.#el = h("div", { class: "modal", attrs: { role: "dialog", "aria-modal": "true" } },
+    const id = `dlg-${++dialogSeq}`;
+    const closeBtn = dismissible && h("button", { class: "icon-btn modal__close", type: "button", attrs: { "aria-label": "إغلاق" }, on: { click: () => this.close() } }, icon("g-x", 22));
+    this.#title = h("h2", { class: "modal__title", text: title, attrs: { id, tabindex: "-1" } });
+    this.#el = h("dialog", { class: "modal", attrs: { "aria-labelledby": id } },
       h("div", { class: "modal__backdrop", on: { click: () => dismissible && this.close() } }),
       h("div", { class: `modal__panel modal__panel--${size}` },
-        h("div", { class: "modal__head" }, h("h2", { class: "modal__title", text: title }), closeBtn),
+        h("div", { class: "modal__head" }, this.#title, closeBtn),
         h("div", { class: "modal__body" }, body),
         footer && h("div", { class: "modal__foot" }, footer)));
-    this.#keyHandler = (e) => { if (e.key === "Escape" && dismissible) this.close(); };
+    // Esc = إلغاء (إذا مسموح)، والإغلاق دايماً عبر close() عشان الوعد والتركيز
+    this.#el.addEventListener("cancel", (e) => { e.preventDefault(); if (dismissible) this.close(); });
   }
 
-  #keyHandler;
+  /** العنصر اللي بياخد التركيز أول ما ينفتح الحوار (مثلاً «إلغاء» بحوار الخطر) */
+  focusFirst(el) { this.#initial = el; return this; }
 
   open() {
+    this.#opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     document.body.append(this.#el);
     document.body.classList.add("has-modal");
-    document.addEventListener("keydown", this.#keyHandler);
+    if (typeof this.#el.showModal === "function") this.#el.showModal(); else this.#el.setAttribute("open", "");
+    Notices.reparent();
+    const wide = window.matchMedia("(min-width: 600px) and (min-height: 500px)").matches;
+    const field = this.#el.querySelector(".modal__body input:not([readonly]):not([type=hidden]), .modal__body select, .modal__body textarea");
+    (this.#initial ?? (wide ? field : null) ?? this.#title).focus({ preventScroll: true });
     requestAnimationFrame(() => this.#el.classList.add("is-open"));
-    const first = this.#el.querySelector("input:not([readonly]), select, textarea");
-    if (first && window.matchMedia("(min-width: 768px)").matches) setTimeout(() => first.focus(), 50);
     return new Promise((r) => { this.#resolve = r; });
   }
 
   close(value = null) {
-    document.removeEventListener("keydown", this.#keyHandler);
+    if (this.#closed) return;
+    this.#closed = true;
     this.#el.classList.remove("is-open");
     setTimeout(() => {
+      if (this.#el.open) this.#el.close?.();
       this.#el.remove();
-      if (!document.querySelector(".modal")) document.body.classList.remove("has-modal");
-    }, 200);
+      if (!document.querySelector("dialog.modal[open]")) document.body.classList.remove("has-modal");
+      Notices.reparent();
+      if (this.#opener?.isConnected && !document.querySelector("dialog.modal[open]")) this.#opener.focus({ preventScroll: true });
+    }, 160);
     this.#onClose?.(value);
     this.#resolve?.(value);
   }
@@ -67,11 +175,13 @@ export class Modal {
   static confirm({ title, text, confirmText = "تأكيد", danger = false, details = null }) {
     let m;
     const body = h("div", { class: "stack" }, text && h("p", { class: "muted", text }), details);
+    const cancel = h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => m.close(false) } });
     const footer = [
-      h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close(false) } }),
-      h("button", { class: `btn ${danger ? "btn--danger" : "btn--primary"}`, text: confirmText, on: { click: () => m.close(true) } }),
+      cancel,
+      h("button", { class: `btn ${danger ? "btn--danger" : "btn--primary"}`, type: "button", text: confirmText, on: { click: () => m.close(true) } }),
     ];
     m = new Modal({ title, body, footer, size: "sm" });
+    if (danger) m.focusFirst(cancel);
     return m.open();
   }
 

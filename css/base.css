@@ -43,6 +43,7 @@
 
   /* الأيقونات الخطية */
   .icon { flex: none; }
+  .icon__knock { stroke: var(--bg); }
 }
 
 @layer utilities {

@@ -185,11 +185,11 @@ class App {
     if (this.#routesAdded) return;
     this.#routesAdded = true;
     r.add("/", show(DashboardView, "الرئيسية", () => s.isAdmin || (r.go(this.homePath(), { replace: true }), false)))
-      .add("/round", show(RoundView, "جولة القراءات", company))
-      .add("/round/:id", show(RoundView, "جولة القراءات", company))
+      .add("/round", show(RoundView, "القراءات", company))
+      .add("/round/:id", show(RoundView, "القراءات", company))
       .add("/customers", show(CustomersView, "المشتركون", () => s.isAdmin || s.can("customers") || s.can("payments")))
       .add("/customer/:id", show(CustomersView, "المشتركون", () => s.isAdmin || s.can("customers") || s.can("payments")))
-      .add("/messages", show(MessagesView, "مركز الرسائل", admin))
+      .add("/messages", show(MessagesView, "الرسائل", admin))
       .add("/reports", show(ReportsView, "التقارير", () => s.isAdmin || s.can("export")))
       .add("/settings", show(SettingsView, "الإعدادات", admin))
       .add("/cashbox", show(CashboxView, "صندوق الدورة", admin))

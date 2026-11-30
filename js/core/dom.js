@@ -111,6 +111,38 @@ const ICONS = {
   banknote: ["M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z", "M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M6 12h.01", "M18 12h.01"],
 };
 
+// أيقونات «نافذة العدّاد» (G4 §7): شبكة 24 (الشارات 16)، خط 1.8، نهايات مستديرة
+const P = (d, a = {}) => ["path", { d, ...a }];
+const C = (cx, cy, r, a = {}) => ["circle", { cx, cy, r, ...a }];
+const R = (x, y, width, height, rx, a = {}) => ["rect", { x, y, width, height, rx, ...a }];
+const G4 = {
+  "g-home": { els: [P("M4 11l8-6.5 8 6.5V20h-5.5v-5h-5v5H4z")] },
+  "g-users": { els: [C(9, 8, 3.5), P("M2.5 19.5c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 4.8a3.3 3.3 0 0 1 0 6.4M18 14.3c2 .7 3.2 2.5 3.6 5.2")] },
+  "g-meter": { els: [R(3, 4, 18, 16, 2), R(6, 8, 12, 5, 1), P("M10 8v5M14 8v5M9 16.5h6")] },
+  "g-msg": { els: [P("M4 5h16v11H9l-5 4z")] },
+  "g-dots": { els: [C(5, 12, 1.7, { fill: "currentColor", stroke: "none" }), C(12, 12, 1.7, { fill: "currentColor", stroke: "none" }), C(19, 12, 1.7, { fill: "currentColor", stroke: "none" })] },
+  "g-box": { els: [R(3, 7, 18, 12, 2), P("M3 11h18M8 7V5h8v2")] },
+  "g-rep": { els: [P("M5 20V11M10 20V5M15 20v-7M20 20V8")] },
+  "g-set": { els: [P("M4 7h10M18 7h2M4 17h4M12 17h8"), C(16, 7, 2), C(10, 17, 2)] },
+  "g-dl": { els: [P("M12 4v11M7 10l5 5 5-5M5 20h14")] },
+  "g-thm": { els: [C(12, 12, 8), P("M12 4a8 8 0 0 0 0 16z", { fill: "currentColor" })] },
+  "g-acc": { els: [C(12, 8, 4), P("M4 20c1.2-3.8 4.2-6 8-6s6.8 2.2 8 6")] },
+  "g-cof": { els: [P("M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18zM4 4l16 16")] },
+  "g-bs": { els: [P("M9 5h11v14H9l-6-7zM12 9.5l5 5M17 9.5l-5 5")] },
+  "g-x": { els: [P("M6 6l12 12M18 6L6 18")] },
+  "g-sync": { vb: 16, els: [P("M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11M3 2.5v3h3M13 13.5v-3h-3")] },
+  "g-bell": { vb: 16, els: [P("M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 14.5h3")] },
+  "g-search": { vb: 16, els: [C(7, 7, 4.5), P("M10.5 10.5L14 14")] },
+  "g-chev": { vb: 16, els: [P("M10 3L5 8l5 5")] },
+  "g-lock": { vb: 16, els: [R(3, 7, 10, 7, 1.5), P("M5.5 7V5a2.5 2.5 0 0 1 5 0v2")] },
+  // شارات الحالة (شكل + نص، G4 §4)
+  "st-un": { vb: 16, sw: 2, els: [C(8, 8, 5.5)] },
+  "st-ok": { vb: 16, sw: 2.4, els: [P("M3 8.5l3.2 3.2L13 4.8")] },
+  "st-pt": { vb: 16, sw: 2, els: [C(8, 8, 5.5), P("M8 2.5a5.5 5.5 0 0 0 0 11z", { fill: "currentColor" })] },
+  "st-lt": { vb: 16, sw: 2, els: [C(8, 8, 6.5, { fill: "currentColor", stroke: "none" }), P("M8 4.6v4M8 11.2v.2", { class: "icon__knock" })] },
+  "st-cut": { vb: 16, sw: 2, els: [C(8, 8, 5.5), P("M4.1 11.9l7.8-7.8")] },
+};
+
 /** نجمة «مشترك استثنائي» معبّاة بدل الإيموجي */
 export function starMark(title = "مشترك استثنائي") {
   const el = icon("star", 15, "star-mark");
@@ -122,6 +154,13 @@ export function starMark(title = "مشترك استثنائي") {
 }
 
 export function icon(name, size = 22, cls = "") {
+  const g = G4[name];
+  if (g) {
+    return svgEl("svg", {
+      viewBox: `0 0 ${g.vb ?? 24} ${g.vb ?? 24}`, width: size, height: size, fill: "none", stroke: "currentColor",
+      "stroke-width": g.sw ?? 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", class: `icon ${cls}`.trim(), "aria-hidden": "true",
+    }, ...g.els.map(([tag, a]) => svgEl(tag, a)));
+  }
   const paths = ICONS[name] ?? ICONS.more;
   return svgEl("svg", {
     viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
