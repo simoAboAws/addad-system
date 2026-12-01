@@ -812,8 +812,9 @@ begin
   -- نفس السعر والحد الأدنى المحفوظين وقت القراءة
   select ph2.* into ph from price_history ph2 where ph2.company_id = cid and ph2.effective_from <= r.created_at
     order by ph2.effective_from desc limit 1;
-  -- القراءة اللي انلغى عنها الحد الأدنى بتضل بدونه
-  select * into bill from calc_bill(cons, r.price, case when ph.min_enabled and not r.min_waived then ph.min_kwh else -1 end, ph.min_amount);
+  -- القراءة اللي انلغى عنها الحد الأدنى بتضل بدونه. مبلغ الحد الأدنى من القراءة نفسها
+  -- (بيتغيّر إذا انعدّل للدورة كلها، مثلاً 15 بدل 25)، وحد الاستهلاك من سجل الأسعار وقت القراءة
+  select * into bill from calc_bill(cons, r.price, case when ph.min_enabled and not r.min_waived then ph.min_kwh else -1 end, r.min_amount);
   diff := bill.final - r.final_amount;
 
   insert into reading_edits(company_id, reading_id, customer_id, old_value, new_value, old_final, new_final, reason, edited_by)
