@@ -232,7 +232,8 @@ export class RoundView {
         h("div", { class: "bill-line" }, h("span", { text: `سعر الكيلو ${Fmt.num(Billing.priceFor(c, s))} ₪` }), h("span", { text: Fmt.money(b.actual) })),
         b.minApplied && h("div", { class: "bill-line bill-line--min" },
           h("span", { text: `استهلاك ${Fmt.num(s.min_kwh)} كيلو أو أقل: يُطبَّق الحد الأدنى` }), h("span", { text: Fmt.money(b.min) })),
-        h("div", { class: "bill-line bill-line--total" }, h("span", { text: "المبلغ المستحق" }), h("strong", { text: Fmt.money(b.final) })));
+        h("div", { class: "bill-line bill-line--total" }, h("span", { text: "المبلغ المستحق" }), h("strong", { text: Fmt.money(b.final) })),
+        s.min_enabled === false && h("div", { class: "bill-line bill-line--note" }, h("span", { text: "الحد الأدنى موقوف: الفاتورة بالاستهلاك الفعلي" })));
     }
     if (lower) {
       const t = toggle("meter_change", this.#meterChange, "استبدال عداد / تصحيح");

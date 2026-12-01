@@ -314,6 +314,57 @@ do $$ begin perform add_opening_balance((select id from customers limit 1), 50);
 exception when others then assert sqlerrm like '%صلاحية%' or sqlerrm like '%للمدير فقط%', sqlerrm; end $$;
 select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
 reset role;
+-- المرحلة 14: إيقاف الحد الأدنى وإلغاؤه عن قراءات الدورة الحالية
+set local role authenticated;
+select set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+do $$ declare x uuid; y uuid; z uuid; cyc uuid; rx readings; ry readings; rz readings; pv jsonb; r jsonb; bal0 numeric;
+  px numeric; py numeric; pz numeric; begin
+  begin
+    select id into x from customers where status = 'active' order by account_no limit 1;
+    select id into y from customers where status = 'active' order by account_no offset 1 limit 1;
+    select id into z from customers where status = 'active' order by account_no offset 2 limit 1;
+    assert z is not null, 'need 3 customers';
+    cyc := (open_cycle() -> 'cycle' ->> 'id')::uuid;
+    select prev_value into px from customer_overview where id = x;
+    select prev_value into py from customer_overview where id = y;
+    select prev_value into pz from customer_overview where id = z;
+    perform submit_reading(gen_random_uuid(), x, cyc, px + 0.3);
+    select * into rx from readings where customer_id = x and cycle_id = cyc;
+    assert rx.min_applied and rx.final_amount = round_half_down(rx.min_amount), rx::text;
+    select balance into bal0 from customer_overview where id = x;
+    -- الموظف ما بيقدر
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}',true);
+    begin perform waive_min_current_cycle(); raise exception 'staff waive';
+    exception when others then assert sqlerrm like '%للمدير%' or sqlerrm like '%صلاحية%', sqlerrm; end;
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+    -- إيقاف الحد الأدنى + معاينة + إلغاء
+    perform update_settings('{"min_enabled": false}');
+    pv := min_waive_preview();
+    assert (pv ->> 'count')::int = 1 and (pv ->> 'total')::numeric = rx.final_amount - round_half_down(rx.actual_amount), pv::text;
+    r := waive_min_current_cycle();
+    assert (r ->> 'count')::int = 1, r::text;
+    select * into rx from readings where customer_id = x and cycle_id = cyc;
+    assert not rx.min_applied and rx.min_waived and rx.final_amount = round_half_down(rx.actual_amount), rx::text;
+    assert (select balance from customer_overview where id = x) = bal0 - (pv ->> 'total')::numeric, 'balance adjusted';
+    assert exists (select 1 from ledger where customer_id = x and kind = 'adjustment' and note like '%إلغاء الحد الأدنى%'), 'adjustment entry';
+    assert (min_waive_preview() ->> 'count')::int = 0, 'nothing left';
+    -- قراءة جديدة والحد الأدنى موقوف
+    perform submit_reading(gen_random_uuid(), y, cyc, py + 0.2);
+    select * into ry from readings where customer_id = y and cycle_id = cyc;
+    assert not ry.min_applied and ry.min_waived and ry.final_amount = round_half_down(ry.actual_amount), ry::text;
+    -- تعديل قراءة ملغى عنها الحد الأدنى: بتضل بدونه حتى بعد إعادة التفعيل
+    perform update_settings('{"min_enabled": true}');
+    perform edit_reading(rx.id, px + 0.4, 'تصحيح');
+    select * into rx from readings where customer_id = x and cycle_id = cyc;
+    assert not rx.min_applied and rx.final_amount = round_half_down(rx.actual_amount), rx::text;
+    -- بعد إعادة التفعيل: القراءات الجديدة بالحد الأدنى
+    perform submit_reading(gen_random_uuid(), z, cyc, pz + 0.1);
+    select * into rz from readings where customer_id = z and cycle_id = cyc;
+    assert rz.min_applied and not rz.min_waived, rz::text;
+    raise exception 'undo_min';
+  exception when others then assert sqlerrm = 'undo_min', sqlerrm; end;
+end $$;
+reset role;
 -- انتهاء الاشتراك = قراءة فقط
 update companies set expires_at = current_date - 1 where name like 'أحمد%';
 set local role authenticated;

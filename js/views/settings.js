@@ -175,6 +175,57 @@ export class SettingsView {
     m.open();
   }
 
+  /** تفعيل / إيقاف الحد الأدنى (بيتحفظ فوراً). عند الإيقاف: عرض إلغائه عن قراءات الدورة الحالية */
+  #minToggle(onChange) {
+    const { store, api } = this.#app;
+    const on = store.state.settings?.min_enabled !== false;
+    const t = toggle("min_enabled", on, "تطبيق الحد الأدنى");
+    const cb = t.querySelector("input");
+    cb.disabled = !store.writable;
+    const review = h("button", { class: "btn btn--ghost btn--sm", type: "button", hidden: on, on: { click: () => this.#waiveMin() } },
+      h("span", { text: "إلغاء الحد الأدنى عن قراءات الدورة الحالية" }));
+    const note = h("p", { class: `muted small ${on ? "" : "text-warn"}`, text: on ? "عند الإيقاف تُحتسب الفواتير الجديدة بالاستهلاك الفعلي فقط." : "الحد الأدنى موقوف. أعِد تفعيله عند عودة الوضع الطبيعي." });
+    cb.addEventListener("change", async () => {
+      const want = cb.checked;
+      const ok = await Modal.confirm(want
+        ? { title: "تفعيل الحد الأدنى", text: "يُطبَّق الحد الأدنى على القراءات الجديدة من الآن، ولا تتغيّر القراءات التي أُلغي عنها.", confirmText: "تفعيل" }
+        : { title: "إيقاف الحد الأدنى", text: "تُحتسب القراءات الجديدة بالاستهلاك الفعلي فقط، ومن لم يستهلك شيئاً لا يدفع. يبقى الإيقاف حتى تُعيد تفعيله.", confirmText: "إيقاف", danger: true });
+      if (!ok) { cb.checked = !want; return; }
+      try {
+        const r = await api.rpc("update_settings", { p: { min_enabled: want } });
+        await store.setState({ settings: { ...r.settings, price_tiers: store.state.settings?.price_tiers ?? [] } });
+        Toast.ok(want ? "تم تفعيل الحد الأدنى" : "تم إيقاف الحد الأدنى");
+        review.hidden = want;
+        note.textContent = want ? "عند الإيقاف تُحتسب الفواتير الجديدة بالاستهلاك الفعلي فقط." : "الحد الأدنى موقوف. أعِد تفعيله عند عودة الوضع الطبيعي.";
+        note.classList.toggle("text-warn", !want);
+        onChange?.();
+        if (!want) await this.#waiveMin({ quiet: true });
+      } catch (e) {
+        cb.checked = !want;
+        Toast.error(e.network ? "يتطلب الحفظ اتصالاً بالإنترنت" : e.message);
+      }
+    });
+    return h("div", { class: "min-toggle" }, t, note, review);
+  }
+
+  /** معاينة القراءات اللي انطبق عليها الحد الأدنى بالدورة الحالية، وإلغاؤه عنها بعد التأكيد */
+  async #waiveMin({ quiet = false } = {}) {
+    const { store, api } = this.#app;
+    let pv;
+    try { pv = await api.rpc("min_waive_preview"); } catch (e) { Toast.error(e.network ? "تتطلب المراجعة اتصالاً بالإنترنت" : e.message); return; }
+    if (!Number(pv.count)) { if (!quiet) Toast.show("لا توجد قراءات في الدورة الحالية طُبّق عليها الحد الأدنى", { type: "ok" }); return; }
+    const ok = await Modal.confirm({
+      title: `قراءات الدورة ${pv.cycle}`, confirmText: "إلغاء الحد الأدنى عنها", cancelText: "إبقاؤها كما هي",
+      text: `يوجد ${Fmt.num(pv.count)} قراءة في الدورة ${pv.cycle} طُبّق عليها الحد الأدنى. عند الإلغاء تُحتسب كل منها بالاستهلاك الفعلي × سعر الكيلو، ويُخصم الفرق من رصيد المشترك بقيد «تسوية إلغاء الحد الأدنى» (المجموع ${Fmt.money(pv.total)}). لا تُعاد الرسائل المرسلة.`,
+    });
+    if (!ok) return;
+    try {
+      const r = await api.rpc("waive_min_current_cycle");
+      await store.refresh();
+      Toast.ok(`تم إلغاء الحد الأدنى عن ${Fmt.num(r.count)} قراءة، وخُصم ${Fmt.money(r.total)} من الأرصدة`);
+    } catch (e) { Toast.error(e.network ? "يتطلب الإلغاء اتصالاً بالإنترنت" : e.message); }
+  }
+
   #render() {
     const s = this.#app.store.state.settings;
     if (!s) { mount(this.#el, h("p", { text: "لم يتم تحميل الإعدادات" })); return; }
@@ -191,6 +242,10 @@ export class SettingsView {
       const d = formData(prices);
       const k = Number(Fmt.digits(d.min_kwh)), m = Number(Fmt.digits(d.min_amount)), pr = Number(Fmt.digits(d.price_general));
       const ex = Math.round((k + 1) * pr * 100) / 100;
+      if (this.#app.store.state.settings?.min_enabled === false) {
+        minLine.textContent = `الحد الأدنى موقوف حالياً: يدفع كل مشترك استهلاكه الفعلي × ${Fmt.num(pr)} ₪، ومن لم يستهلك شيئاً لا يدفع.`;
+        return;
+      }
       minLine.textContent = `استهلاك ${Fmt.num(k)} كيلو أو أقل: مبلغ ثابت ${Fmt.money(Math.ceil(m - 0.5))}. ما زاد على ذلك: الاستهلاك × ${Fmt.num(pr)} ₪ (مثال: ${Fmt.num(k + 1)} كيلو = ${Fmt.money(ex)}، وبعد التقريب ${Fmt.money(Math.ceil(ex - 0.5))}). قاعدة التقريب: 0.50 فأقل يُحذف، و0.51 فأكثر يُقرَّب إلى شيكل كامل.`;
     };
     prices.addEventListener("input", updMin);
@@ -263,7 +318,7 @@ export class SettingsView {
         h("p", { class: "muted small", text: "إضافة المشتركين دفعة واحدة من ملف Excel، مع معاينة كاملة قبل الحفظ. القراءة الحالية تصبح القراءة الأولى، والمبلغ المستحق يُسجَّل رصيداً افتتاحياً دون رسوم اشتراك." }),
         h("div", { class: "row-actions", style: { marginTop: "12px" } },
           h("button", { class: "btn btn--primary", type: "button", disabled: !this.#app.store.writable, on: { click: () => openImport(this.#app) } }, h("span", { text: "استيراد من ملف Excel" })))),
-      h("section", { class: "card" }, sectionTitle("الأسعار"), prices, minLine,
+      h("section", { class: "card" }, sectionTitle("الأسعار"), this.#minToggle(updMin), prices, minLine,
         h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." })),
       this.#tiersCard(),
       h("section", { class: "card" }, sectionTitle("التحويل"), transfer),

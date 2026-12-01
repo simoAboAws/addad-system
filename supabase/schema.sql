@@ -166,6 +166,10 @@ create table if not exists public.readings (
   unique (customer_id, cycle_id)
 );
 create index if not exists readings_company_cycle_idx on public.readings(company_id, cycle_id);
+-- إيقاف الحد الأدنى مؤقتاً (مثلاً عطل بالمولد): مفتاح بالإعدادات وبسجل الأسعار، والقراءة اللي انلغى عنها بتنعلّم
+alter table public.company_settings add column if not exists min_enabled boolean not null default true;
+alter table public.price_history add column if not exists min_enabled boolean not null default true;
+alter table public.readings add column if not exists min_waived boolean not null default false;
 
 create table if not exists public.reading_edits (
   id          uuid primary key default gen_random_uuid(),
@@ -737,16 +741,17 @@ begin
   ph := price_at(cid, now());
   pr := case when cust.price_tier_id is not null then coalesce((select t.price from price_tiers t where t.id = cust.price_tier_id), ph.price_general)
              when cust.is_special then ph.price_special else ph.price_general end;
-  select * into bill from calc_bill(cons, pr, ph.min_kwh, ph.min_amount);
+  -- الحد الأدنى موقوف: حد الاستهلاك -1 يعني ما بينطبق أبداً
+  select * into bill from calc_bill(cons, pr, case when s.min_enabled then ph.min_kwh else -1 end, ph.min_amount);
 
   select avg(consumption) into avg_cons from (
     select consumption from readings where customer_id = p_customer order by created_at desc limit 4) x;
   if avg_cons is not null and avg_cons > 0 and cons > avg_cons * s.abnormal_factor then is_abn := true; end if;
 
   insert into readings(company_id, customer_id, cycle_id, value, previous_value, consumption, price,
-    actual_amount, min_amount, final_amount, min_applied, meter_change, change_reason, abnormal, entered_by, client_uuid)
+    actual_amount, min_amount, final_amount, min_applied, meter_change, change_reason, abnormal, entered_by, client_uuid, min_waived)
   values (cid, p_customer, p_cycle, p_value, prev, cons, pr, bill.actual, bill.min_amount, bill.final, bill.min_applied,
-    coalesce(p_meter_change, false), nullif(trim(p_reason), ''), is_abn, auth.uid(), p_client_uuid)
+    coalesce(p_meter_change, false), nullif(trim(p_reason), ''), is_abn, auth.uid(), p_client_uuid, not s.min_enabled)
   returning id into new_id;
 
   insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
@@ -807,7 +812,8 @@ begin
   -- نفس السعر والحد الأدنى المحفوظين وقت القراءة
   select ph2.* into ph from price_history ph2 where ph2.company_id = cid and ph2.effective_from <= r.created_at
     order by ph2.effective_from desc limit 1;
-  select * into bill from calc_bill(cons, r.price, ph.min_kwh, ph.min_amount);
+  -- القراءة اللي انلغى عنها الحد الأدنى بتضل بدونه
+  select * into bill from calc_bill(cons, r.price, case when ph.min_enabled and not r.min_waived then ph.min_kwh else -1 end, ph.min_amount);
   diff := bill.final - r.final_amount;
 
   insert into reading_edits(company_id, reading_id, customer_id, old_value, new_value, old_final, new_final, reason, edited_by)
@@ -1448,6 +1454,7 @@ begin
     min_ratio         = coalesce((p ->> 'min_ratio')::numeric, min_ratio),
     min_kwh           = coalesce((p ->> 'min_kwh')::numeric, min_kwh),
     min_amount        = coalesce((p ->> 'min_amount')::numeric, min_amount),
+    min_enabled       = coalesce((p ->> 'min_enabled')::boolean, min_enabled),
     new_sub_fee       = coalesce((p ->> 'new_sub_fee')::numeric, new_sub_fee),
     transfer_number   = coalesce(p ->> 'transfer_number', transfer_number),
     transfer_label    = coalesce(p ->> 'transfer_label', transfer_label),
@@ -1464,12 +1471,51 @@ begin
   if not exists (select 1 from price_history ph where ph.company_id = cid
                  and ph.effective_from = (select max(effective_from) from price_history where company_id = cid)
                  and ph.price_general = s.price_general and ph.price_special = s.price_special
-                 and ph.min_kwh = s.min_kwh and ph.min_amount = s.min_amount) then
-    insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, min_kwh, min_amount, created_by)
-    values (cid, s.price_general, s.price_special, s.subscription_fee, s.min_ratio, s.min_kwh, s.min_amount, auth.uid());
+                 and ph.min_kwh = s.min_kwh and ph.min_amount = s.min_amount and ph.min_enabled = s.min_enabled) then
+    insert into price_history(company_id, price_general, price_special, subscription_fee, min_ratio, min_kwh, min_amount, min_enabled, created_by)
+    values (cid, s.price_general, s.price_special, s.subscription_fee, s.min_ratio, s.min_kwh, s.min_amount, s.min_enabled, auth.uid());
   end if;
   return jsonb_build_object('status', 'ok', 'settings', to_jsonb(s));
 end $$;
+
+-- إلغاء الحد الأدنى عن قراءات الدورة الحالية (المدير): الفاتورة بتصير الاستهلاك الفعلي × السعر المحفوظ بالقراءة،
+-- والفرق بينزل من الرصيد بقيد «تسوية» (الفاتورة الأصلية بتضل بالدفتر). المعاينة أولاً، والتنفيذ بعد التأكيد.
+create or replace function public.min_waive_preview() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cid uuid; cy cycles;
+begin
+  cid := require_perm('admin');
+  select * into cy from cycles where company_id = cid order by number desc limit 1;
+  if cy.id is null then return jsonb_build_object('count', 0, 'total', 0, 'cycle', null); end if;
+  return (select jsonb_build_object('cycle', cy.number, 'count', count(*),
+                   'total', coalesce(sum(final_amount - round_half_down(actual_amount)), 0))
+          from readings where cycle_id = cy.id and min_applied);
+end $$;
+
+create or replace function public.waive_min_current_cycle() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; cy cycles; r readings; nf numeric; n int := 0; total numeric := 0;
+begin
+  cid := require_perm('admin');
+  select * into cy from cycles where company_id = cid order by number desc limit 1;
+  if cy.id is null then perform fail('لا توجد دورة', 'no_cycle'); end if;
+  for r in select * from readings where cycle_id = cy.id and min_applied for update loop
+    nf := round_half_down(r.actual_amount);
+    update readings set final_amount = nf, min_applied = false, min_waived = true, edited = true, updated_at = now() where id = r.id;
+    insert into reading_edits(company_id, reading_id, customer_id, old_value, new_value, old_final, new_final, reason, edited_by)
+    values (cid, r.id, r.customer_id, r.value, r.value, r.final_amount, nf, 'إلغاء الحد الأدنى', auth.uid());
+    if nf <> r.final_amount then
+      insert into ledger(company_id, customer_id, kind, amount, cycle_id, ref_id, note, created_by)
+      values (cid, r.customer_id, 'adjustment', nf - r.final_amount, cy.id, r.id, format('تسوية إلغاء الحد الأدنى للدورة %s', cy.number), auth.uid());
+    end if;
+    n := n + 1; total := total + (r.final_amount - nf);
+  end loop;
+  insert into audit_log(company_id, actor, action, entity, entity_id, after)
+  values (cid, auth.uid(), 'waive_min', 'cycles', cy.id::text, jsonb_build_object('cycle', cy.number, 'count', n, 'total', total));
+  return jsonb_build_object('status', 'ok', 'cycle', cy.number, 'count', n, 'total', total);
+end $$;
+revoke execute on function public.min_waive_preview(), public.waive_min_current_cycle() from public, anon;
+grant execute on function public.min_waive_preview(), public.waive_min_current_cycle() to authenticated;
 
 -- تعديل موظف (المدير)
 create or replace function public.update_staff(p_user uuid, p jsonb) returns jsonb

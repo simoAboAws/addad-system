@@ -22,6 +22,8 @@ export class Billing {
   }
 
   static minArgs(settings) {
+    // الحد الأدنى موقوف (مثلاً عطل بالمولد): حد -1 يعني ما بينطبق أبداً، نفس السيرفر
+    if (settings.min_enabled === false) return { minKwh: -1, minAmount: Number(settings.min_amount ?? 25) };
     return { minKwh: Number(settings.min_kwh ?? 0.7), minAmount: Number(settings.min_amount ?? 25) };
   }
 

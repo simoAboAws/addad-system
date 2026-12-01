@@ -64,11 +64,11 @@ export class Modal {
 
   get element() { return this.#el; }
 
-  static confirm({ title, text, confirmText = "تأكيد", danger = false, details = null }) {
+  static confirm({ title, text, confirmText = "تأكيد", cancelText = "إلغاء", danger = false, details = null }) {
     let m;
     const body = h("div", { class: "stack" }, text && h("p", { class: "muted", text }), details);
     const footer = [
-      h("button", { class: "btn btn--ghost", text: "إلغاء", on: { click: () => m.close(false) } }),
+      h("button", { class: "btn btn--ghost", text: cancelText, on: { click: () => m.close(false) } }),
       h("button", { class: `btn ${danger ? "btn--danger" : "btn--primary"}`, text: confirmText, on: { click: () => m.close(true) } }),
     ];
     m = new Modal({ title, body, footer, size: "sm" });
