@@ -22,7 +22,7 @@ function fitRoundNav() {
   if (nav.getBoundingClientRect().top >= last.bottom - 1) return;
   nav.classList.add("round__nav--flow");
   // ونمرّر الصفحة بمقدار الفرق بس، عشان الأرقام وزر الحفظ يبانوا مع بعض (اسم المشترك بيضل ظاهر فوق)
-  const bar = document.querySelector(".bottombar__bubble") || document.querySelector(".bottombar");
+  const bar = document.querySelector(".bottombar__puck:not([hidden])") || document.querySelector(".bottombar");
   const limit = bar && getComputedStyle(document.querySelector(".bottombar")).display !== "none" ? bar.getBoundingClientRect().top : innerHeight;
   const delta = nav.getBoundingClientRect().bottom - limit + 4;
   if (delta > 0) scrollBy({ top: delta, behavior: "instant" });
