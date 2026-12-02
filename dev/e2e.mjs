@@ -65,7 +65,7 @@ const customers = [
 ];
 await p.goto(SITE + "#/customers");
 for (const c of customers) {
-  await p.click("text=مشترك جديد");
+  await p.click("button.fab");
   await p.waitForSelector(".modal.is-open");
   await p.fill('.modal input[name="name"]', c.name);
   await p.fill('.modal input[name="phone"]', c.phone);
@@ -80,19 +80,20 @@ for (const c of customers) {
 await p.waitForTimeout(500);
 await shot(p, "customers-list");
 
-// قسم المشتركين: ترتيب أبجدي افتراضي، عناوين الأحرف، وفلتر الحالة كقائمة منسدلة مع العدد
+// قسم المشتركين: ترتيب أبجدي افتراضي، عناوين الأحرف، وفلتر الحالة كشرائح مع العدد
 const names = await p.$$eval(".ccard__name", (els) => els.map((x) => x.textContent));
 const wantOrder = ["أبو سامر", "خالد عيسى", "سعاد يوسف", "ليلى حسن", "محمد سليمان"];
 if (JSON.stringify(names) !== JSON.stringify(wantOrder)) throw new Error(`الترتيب الأبجدي غلط: ${names.join("، ")}`);
 const letters = await p.$$eval(".letter-head__char", (els) => els.map((x) => x.textContent).join(""));
 if (letters !== "أخسلم") throw new Error(`عناوين الأحرف غلط: ${letters}`);
-const specialOpt = await p.$eval('select[aria-label="تصفية حسب الحالة"] option[value="special"]', (o) => o.textContent);
-if (specialOpt !== "سعر استثنائي (1)") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "special");
+const specialOpt = await p.$eval('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="special"]', (o) => o.textContent);
+if (specialOpt !== "سعر استثنائي1") throw new Error(`عدد الفلتر غلط: ${specialOpt}`);
+await p.click('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="special"]');
+await p.waitForTimeout(200);
 const filtered = await p.$$eval(".ccard__name", (els) => els.map((x) => x.textContent));
 if (filtered.join() !== "خالد عيسى") throw new Error(`الفلتر غلط: ${filtered.join("، ")}`);
 await shot(p, "customers-filter-special");
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "all");
+await p.click('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="all"]');
 
 // دورة جديدة
 await p.goto(SITE + "#/");

@@ -60,7 +60,7 @@ await p.screenshot({ path: `${OUT}stage8-1-settings.png`, fullPage: true });
 
 // ---------- مشترك بالفئة ----------
 await p.evaluate(() => { location.hash = "#/customers"; });
-await p.click("text=مشترك جديد");
+await p.click("button.fab");
 await p.waitForSelector(".modal.is-open");
 await p.fill('.modal input[name="name"]', "مسجد الحي");
 await p.fill('.modal input[name="initial_reading"]', "100");

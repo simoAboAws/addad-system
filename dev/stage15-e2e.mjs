@@ -81,15 +81,15 @@ await p.waitForSelector("a.stat-card--link");
 await p.screenshot({ path: `${OUT}stage15-dashboard.png` });
 check(await p.locator(".late-note, .dash-quiet").count() >= 1, "المتأخرون ظاهرين (بطاقة أو سطر «لا يوجد»)");
 await p.click("a.stat-card--link");
-await p.waitForSelector('select[aria-label="تصفية حسب الحالة"]');
+await p.waitForSelector('[role="radiogroup"][aria-label="تصفية حسب الحالة"]');
 await p.waitForTimeout(400);
-check(await p.inputValue('select[aria-label="تصفية حسب الحالة"]') === "debt", "الفلتر «عليه مستحقات» مختار");
+check(await p.getAttribute('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [aria-checked="true"]', "data-filter") === "debt", "الفلتر «عليه مستحقات» مختار");
 const body = await p.locator(".page").innerText();
 check(body.includes("أبو سامر الفرا") && body.includes("إبراهيم مصطفى النجار") && !body.includes("خالد عيسى"), "القائمة فيها بس اللي عليهم مستحقات");
 await p.screenshot({ path: `${OUT}stage15-debt-list.png` });
 
 // 4) البحث بدون همزة وبأي ترتيب
-await p.selectOption('select[aria-label="تصفية حسب الحالة"]', "all");
+await p.click('[role="radiogroup"][aria-label="تصفية حسب الحالة"] [data-filter="all"]');
 const search = p.locator('.page input[type="search"], .page input[placeholder*="بحث"]').first();
 for (const [q, want, not] of [["ابو سامر", "أبو سامر الفرا", "خالد"], ["الفرا ابو", "أبو سامر الفرا", "خالد"], ["ابراهيم مصطفي", "إبراهيم مصطفى النجار", "خالد"]]) {
   await search.fill(q);
@@ -101,7 +101,7 @@ await search.fill("");
 
 // 5) رقم الجوال الناقص بينرفض
 await p.evaluate(() => { location.hash = "#/customers"; });
-await p.click(".page button:has-text(\"مشترك جديد\")");
+await p.click("button.fab");
 await p.waitForSelector(".modal.is-open");
 await p.fill('.modal input[name="name"]', "مشترك تجربة الجوال");
 await p.fill('.modal input[name="phone"]', "059912");

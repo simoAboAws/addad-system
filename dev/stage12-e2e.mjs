@@ -54,8 +54,10 @@ await p.waitForSelector(".shell .page");
 // ---------- توزيع الطبلونات ----------
 await p.evaluate(() => { location.hash = "#/customers"; });
 await p.waitForSelector(".ccard");
-check(await p.isHidden(".toolbar__selects select[aria-label='الطبلون']"), "قائمة الطبلونات مخفية لما ما في طبلونات");
-await p.click("text=توزيع الطبلونات");
+await p.click('button[aria-label="خيارات القائمة"]');
+await p.waitForSelector(".modal.is-open .list-menu");
+check(await p.locator(".modal.is-open select[aria-label='الطبلون']").count() === 0, "اختيار الطبلون مش ظاهر لما ما في طبلونات");
+await p.click(".modal.is-open >> text=توزيع الطبلونات");
 await p.waitForSelector(".modal.is-open .panel-pick");
 await p.fill('.modal.is-open input[name="panel"]', "١");  // أرقام عربية بتتحوّل
 await p.check('.modal.is-open input[aria-label="باسل"]');
@@ -66,7 +68,9 @@ await p.waitForSelector(".modal", { state: "detached" });
 await p.waitForTimeout(500);
 const srv = (await call(`/rest/v1/customers?select=name,panel&order=name`, bossTok, null, "GET")).data ?? [];
 check(srv.filter((c) => c.panel === "1").map((c) => c.name).join(",") === "باسل,دانة", `السيرفر: باسل ودانة على طبلون 1 (${JSON.stringify(srv)})`);
-await p.selectOption(".toolbar__selects select[aria-label='الطبلون']", "1");
+await p.click('button[aria-label="خيارات القائمة"]');
+await p.selectOption(".modal.is-open select[aria-label='الطبلون']", "1");
+await p.waitForSelector(".modal", { state: "detached" });
 await p.waitForTimeout(300);
 const names = await p.$$eval(".ccard__name", (n) => n.map((x) => x.textContent));
 check(names.length === 2 && names.join().includes("باسل") && names.join().includes("دانة"), `فلتر الطبلون بالقائمة (${names.join("، ")})`);

@@ -206,7 +206,7 @@ while (await S.p.$(".modal.is-open")) { await S.p.keyboard.press("Escape"); awai
 await S.ctx.setOffline(true);
 await S.p.evaluate(() => { location.hash = "#/customers"; });
 await S.p.waitForSelector(".list-pane");
-await S.p.click("text=مشترك جديد");
+await S.p.click("button.fab");
 await S.p.waitForSelector(".modal.is-open");
 await S.p.fill('.modal input[name="name"]', "سامر خليل");
 await S.p.fill('.modal input[name="phone"]', "0599111222");
@@ -270,7 +270,7 @@ check(again.data?.status === "duplicate", "نفس المعرّف مرتين: م�
 await S.ctx.setOffline(true);
 await S.p.evaluate(() => { location.hash = "#/customers"; });
 await S.p.waitForSelector(".list-pane");
-await S.p.click("text=مشترك جديد");
+await S.p.click("button.fab");
 await S.p.waitForSelector(".modal.is-open");
 await S.p.fill('.modal input[name="name"]', "رامي ناصر");
 await S.p.fill('.modal input[name="national_id"]', "401234567");
