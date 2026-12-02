@@ -1,7 +1,7 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
 // ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
 //    (بيحدّث كمان روابط modulepreload بـ index.html).
-const VERSION = "addad-f6faae21a1";
+const VERSION = "addad-502eadf2a6";
 const SHELL = [
   "./",
   "manifest.webmanifest",
@@ -30,6 +30,7 @@ const SHELL = [
   "js/ui/components.js",
   "js/ui/shell.js",
   "js/views/actions.js",
+  "js/views/analysis.js",
   "js/views/cashbox.js",
   "js/views/customer-detail.js",
   "js/views/customers.js",
@@ -53,6 +54,8 @@ const SHELL = [
   "vendor/qrcode.min.js",
   "vendor/supabase.js",
   "vendor/xlsx.full.min.js",
+  "fonts/alexandria-arabic-700.woff2",
+  "fonts/alexandria-latin-700.woff2",
   "fonts/plex-arabic-arabic-400.woff2",
   "fonts/plex-arabic-arabic-500.woff2",
   "fonts/plex-arabic-arabic-600.woff2",

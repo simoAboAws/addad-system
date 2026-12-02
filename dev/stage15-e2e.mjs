@@ -79,7 +79,7 @@ await p.waitForSelector(".shell .page");
 // 3) مربع «مجموع الديون» بيفتح قائمة «عليه مستحقات» مرتبة بالأعلى
 await p.waitForSelector("a.stat-card--link");
 await p.screenshot({ path: `${OUT}stage15-dashboard.png` });
-check(await p.locator(".late-note").count() === 1, "شرح «المتأخر» ظاهر تحت العنوان");
+check(await p.locator(".late-note, .dash-quiet").count() >= 1, "المتأخرون ظاهرين (بطاقة أو سطر «لا يوجد»)");
 await p.click("a.stat-card--link");
 await p.waitForSelector('select[aria-label="تصفية حسب الحالة"]');
 await p.waitForTimeout(400);

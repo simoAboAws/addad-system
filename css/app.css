@@ -64,6 +64,7 @@
   --glass-blur: saturate(180%) blur(20px);
 
   --font: "Plex Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  --font-head: "Alexandria", "Plex Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
   --bottombar-h: 64px;
@@ -124,7 +125,9 @@ body {
 }
 body.has-modal { overflow: hidden; }
 /* هرمية: العناوين أثقل وأضيق، والبيانات 600، والنص الثانوي بلون أهدأ */
-h1, h2, h3, h4 { margin: 0; line-height: 1.3; font-weight: 700; letter-spacing: -.005em; }
+h1, h2, h3, h4 { margin: 0; line-height: 1.3; font-weight: 700; letter-spacing: -.005em; font-family: var(--font-head); }
+/* الأرقام الكبيرة والعناوين بخط Alexandria (قرار 2/12) */
+.topbar__title, .modal__title, .boot__text, .stat-card__value, .round__value, .round__prev-value, .msg-stat strong, .cash-close__expected strong { font-family: var(--font-head); }
 h3 { font-weight: 600; }
 strong { font-weight: 600; }
 p { margin: 0; }
@@ -542,6 +545,39 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .stat-card--amber .stat-card__icon { background: var(--warn-bg); color: var(--warn-fg); }
 .stat-card--danger .stat-card__value { color: var(--danger-fg); }
 
+/* خطوات الدورة (2/12): 3 خانات جنب بعض حتى على الجوال، الحالية بإطار أصفر */
+.cycle-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; position: relative; z-index: 1; }
+.cycle-steps__link { display: grid; gap: 4px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #C9D4E5; text-decoration: none; min-height: 44px; }
+.cycle-steps__item.is-now .cycle-steps__link { border-color: var(--amber); background: rgba(255, 176, 32, .12); color: #fff; }
+.cycle-steps__label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.cycle-steps__no { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 255, 255, .14); font-size: 12px; font-weight: 700; flex: none; }
+.cycle-steps__item.is-now .cycle-steps__no { background: var(--amber); color: var(--navy); }
+.cycle-steps__item.is-done .cycle-steps__no { background: var(--teal); color: #fff; }
+.cycle-steps__val { color: #fff; font: 700 17px/1.2 var(--font-head); direction: ltr; text-align: end; unicode-bidi: isolate; }
+.cycle-steps .progress { height: 4px; background: rgba(255, 255, 255, .15); }
+.cycle-steps .progress__fill { background: var(--amber); }
+.cycle-bar__cta { width: 100%; min-height: 50px; font-size: 16px; position: relative; z-index: 1; }
+.cycle-bar__cta.is-disabled { opacity: .6; pointer-events: none; }
+.cycle-bar__head .btn--sm { position: relative; z-index: 1; }
+/* لوحة الفلوس (بدل 4 مربعات) */
+.money { display: grid; gap: 10px; }
+.money__label { font-size: 14px; color: var(--muted); font-weight: 600; }
+.money__big { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.money__value { font: 700 32px/1.15 var(--font-head); letter-spacing: -.01em; }
+.money__of { color: var(--muted); font-size: 16px; }
+.progress--teal .progress__fill { background: var(--teal); }
+.money .progress { height: 8px; }
+.money__line { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; text-decoration: none; min-height: 44px; }
+.money__line b { color: var(--text); font-size: 16px; }
+.money__line b.money__debt { color: var(--danger-fg); }
+.money__line .icon { margin-inline-start: auto; flex: none; }
+.money__parts { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; }
+.dash-grid__alerts .alert-item { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+/* الفاضي سطر صغير بدل بطاقة */
+.dash-quiet { list-style: none; margin: 0; padding: 0 4px; display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+.dash-quiet li { display: flex; align-items: center; gap: 8px; }
+.dash-quiet .icon { color: var(--ok-fg); flex: none; }
+.dash-grid:empty { display: none; }
 .dash-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
 @media (min-width: 1024px) {
   .dash-grid { grid-template-columns: 1.2fr 1fr; }

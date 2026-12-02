@@ -4,6 +4,7 @@ import { Fmt } from "../core/format.js";
 import { Toast, field, input, busy, sectionTitle } from "../ui/components.js";
 import { mount } from "../core/dom.js";
 import { Exporter } from "../core/exporter.js";
+import { collectionChart, methodsSplit } from "./analysis.js";
 
 export class ReportsView {
   #app;
@@ -60,7 +61,18 @@ export class ReportsView {
         h("button", { class: "btn btn--primary", on: { click: runCycle(Exporter.cycleExcel) } }, icon("download", 18), h("span", { text: "Excel" })),
         h("button", { class: "btn btn--ghost", on: { click: runCycle(Exporter.cyclePdf) } }, icon("file", 18), h("span", { text: "PDF للطباعة" }))));
 
+    // تحليل التحصيل (انتقل من الرئيسية، قرار 2/12): من نفس أرقام الرئيسية
+    const chartBox = h("div", {}, collectionChart([], true));
+    const methodsBox = h("div", {});
+    if (app.store.isAdmin) {
+      app.api.rpc("dashboard_stats")
+        .then((st) => { mount(chartBox, collectionChart(st.history ?? [])); mount(methodsBox, methodsSplit(st.methods ?? {})); })
+        .catch((e) => mount(chartBox, h("p", { class: "muted", text: e.network ? "يتطلب التحليل اتصالاً بالإنترنت" : "تعذّر تحميل التحليل" })));
+    }
+
     this.#el = h("div", { class: "page" },
+      app.store.isAdmin && h("section", { class: "card" }, sectionTitle("التحصيل خلال آخر 8 دورات"), chartBox),
+      app.store.isAdmin && h("section", { class: "card" }, sectionTitle("توزيع الدفعات في الدورة الحالية"), methodsBox),
       h("section", { class: "card" }, sectionTitle("كشف الدورة"),
         h("p", { class: "muted small", text: "كشف كامل لكل المشتركين في دورة محددة، كل مشترك في سطر: القراءة السابقة والحالية، الكيلوات، سعر الكيلو، الفاتورة، المتبقي السابق، المدفوع، وإجمالي المستحق، مع المجاميع وملخص الدورة." }),
         cycleBox),

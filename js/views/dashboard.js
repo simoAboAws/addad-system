@@ -1,8 +1,13 @@
-// لوحة المدير: الدورة الحالية، البطاقات المالية، المتأخرين، الرسم البياني، توزيع الدفعات، التنبيهات
-import { h, icon, svgEl, mount } from "../core/dom.js";
+// لوحة المدير (ترتيب 2/12): بطاقة الدورة بخطوات (القراءات ← الرسائل ← التحصيل) وزر واحد للخطوة الحالية،
+// ثم لوحة فلوس وحدة، والمتأخرون والتنبيهات بطاقات بس إذا فيها إشي (وإلا سطر صغير). الرسم وتوزيع الدفعات بالتقارير.
+import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
-import { Modal, Toast, field, input, busy, METHODS, emptyState, sectionTitle, spinner } from "../ui/components.js";
+import { Modal, Toast, field, input, busy, emptyState, sectionTitle } from "../ui/components.js";
 import { openPaymentModal, sendReminders, finishOpening } from "./actions.js";
+
+/** تمييز العدد بالعربي: 1 فاتورة واحدة، 2 فاتورتان، 3-10 فواتير، 11+ فاتورةً (الواحد والاثنان بدون رقم) */
+const count = (n, [one, two, few, many]) => (n === 1 ? [one] : n === 2 ? [two]
+  : [h("bdi", { text: String(n) }), ` ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`]);
 
 export class DashboardView {
   #app;
@@ -31,7 +36,7 @@ export class DashboardView {
     try {
       const [stats, notes] = await Promise.all([
         api.rpc("dashboard_stats"),
-        api.select("notifications", (q) => q.eq("company_id", store.profile.company_id).is("read_at", null).order("created_at", { ascending: false }).limit(6)),
+        api.select("notifications", (q) => q.eq("company_id", store.profile.company_id).is("read_at", null).order("created_at", { ascending: false }).limit(3)),
       ]);
       this.#stats = stats;
       this.#notes = notes;
@@ -62,14 +67,20 @@ export class DashboardView {
   #draw() {
     const st = this.#stats ?? this.#localStats();
     if (!st.cycle?.id) st.cycle = null;
+    const late = this.#app.store.state.customers.filter((c) => c.pay_status === "late" && c.status !== "archived");
+    const opening = !!this.#app.store.state.settings?.opening_round;
+    // الفاضي ما بياخد بطاقة: سطر صغير بس (قرار 2/12)
+    const quiet = [
+      !late.length && "لا يوجد متأخرون عن السداد",
+      !this.#notes.length && "لا توجد تنبيهات جديدة",
+    ].filter(Boolean);
     mount(this.#el,
       this.#cycleBar(st),
-      this.#cards(st),
+      st.cycle && !opening && this.#money(st),
+      quiet.length > 0 && h("ul", { class: "dash-quiet" }, quiet.map((t) => h("li", {}, icon("check", 18), h("span", { text: t })))),
       h("div", { class: "dash-grid" },
-        h("section", { class: "card dash-grid__late" }, this.#lateList()),
-        h("section", { class: "card dash-grid__chart" }, sectionTitle("التحصيل خلال آخر 8 دورات"), this.#chart(st.history ?? [])),
-        h("section", { class: "card dash-grid__methods" }, sectionTitle("توزيع الدفعات في الدورة الحالية"), this.#methods(st.methods ?? {})),
-        h("section", { class: "card dash-grid__alerts" }, this.#alerts())));
+        late.length > 0 && h("section", { class: "card dash-grid__late" }, this.#lateList()),
+        this.#notes.length > 0 && h("section", { class: "card dash-grid__alerts" }, this.#alerts())));
   }
 
   #cycleBar(st) {
@@ -83,21 +94,44 @@ export class DashboardView {
           h("a", { class: "btn btn--ghost-light", href: "#/customers", text: "المشتركون" }),
           store.writable && h("button", { class: "btn btn--amber", text: `بدء الدورة ${this.#nextNumber()}`, on: { click: () => this.#newCycle() } })));
     }
-    const pct = st.customers_total ? Math.round((st.readings_done / st.customers_total) * 100) : 0;
-    const collectedPct = st.due_cycle ? Math.round(((st.collected_cycle ?? 0) / st.due_cycle) * 100) : 0;
+    const total = Number(st.customers_total ?? 0);
+    const done = Number(st.readings_done ?? 0);
+    const sent = Number(st.messages_sent ?? 0);
+    const ready = Math.max(0, done - sent);
+    const due = Number(st.due_cycle ?? 0);
+    const left = Math.max(0, total - done);
+    const collectedPct = due ? Math.round(((st.collected_cycle ?? 0) / due) * 100) : 0;
+    // الخطوة الحالية: قراءات ناقصة وما انبعت إشي ← القراءات، فواتير جاهزة ← الرسائل، غير هيك ← التحصيل
+    const now = left > 0 && sent === 0 ? 0 : ready > 0 ? 1 : 2;
+    const steps = [
+      ["القراءات", `${done}/${total}`, total ? (done / total) * 100 : 0, "#/round"],
+      ["الرسائل", `${sent}/${done}`, done ? (sent / done) * 100 : 0, "#/messages"],
+      ["التحصيل", st.collected_cycle === null ? "—" : `${collectedPct}%`, collectedPct, "#/customers?f=debt&s=debt"],
+    ];
+    const offline = navigator.onLine === false;
+    const cta = [
+      h("a", { class: "btn btn--amber cycle-bar__cta", href: "#/round" }, icon("gauge", 18),
+        h("span", {}, "متابعة القراءات · ", ...count(left, ["عداد واحد متبقٍّ", "عدادان متبقيان", "عدادات متبقية", "عداداً متبقياً"]))),
+      store.writable && h("a", { class: `btn btn--amber cycle-bar__cta${offline ? " is-disabled" : ""}`, href: offline ? null : "#/messages", attrs: offline ? { "aria-disabled": "true" } : {} }, icon("send", 18),
+        h("span", {}, offline ? "يتطلب إرسال الرسائل اتصالاً بالإنترنت" : ["إرسال الرسائل · ", ...count(ready, ["فاتورة واحدة جاهزة", "فاتورتان جاهزتان", "فواتير جاهزة", "فاتورةً جاهزة"])])),
+      h("a", { class: "btn btn--amber cycle-bar__cta", href: "#/customers?f=debt&s=debt" }, icon("wallet", 18), h("span", { text: "تحصيل المستحقات" })),
+    ][now];
     return h("section", { class: "cycle-bar" },
       h("div", { class: "cycle-bar__head" },
         h("div", {},
           h("span", { class: "cycle-bar__kicker", text: { open: "الدورة الحالية", sent: "تم إرسال الرسائل", closed: "مغلقة" }[cy.status] }),
           h("h2", { class: "cycle-bar__title", text: `الدورة ${cy.number} – ${Fmt.dayDate(cy.scheduled_date)}` })),
-        h("div", { class: "cycle-bar__actions" },
-          this.#isReadingDay(cy) && h("a", { class: "btn btn--ghost-light", href: "#/cashbox" }, icon("wallet", 18), h("span", { text: "صندوق الدورة" })),
-          h("a", { class: "btn btn--amber", href: "#/messages" }, icon("send", 18), h("span", { text: "إرسال الرسائل" })),
-          store.writable && h("button", { class: "btn btn--ghost-light", on: { click: () => this.#newCycle() } }, icon("plus", 18), h("span", { text: "دورة جديدة" })))),
-      h("div", { class: "cycle-bar__stats" },
-        this.#progress("القراءات", `${st.readings_done}/${st.customers_total}`, pct),
-        this.#progress("الرسائل المرسلة", `${st.messages_sent}`, st.readings_done ? Math.round((st.messages_sent / st.readings_done) * 100) : 0),
-        this.#progress("التحصيل", st.collected_cycle === null ? "—" : `${collectedPct}%`, collectedPct)),
+        store.writable && h("button", { class: "btn btn--sm btn--ghost-light", on: { click: () => this.#newCycle() } }, icon("plus", 16), h("span", { text: "دورة جديدة" }))),
+      h("ol", { class: "cycle-steps" }, steps.map(([label, value, pct, href], i) => {
+        const bar = h("span", { class: "progress__fill" });
+        bar.style.width = `${Math.min(100, Math.max(0, pct))}%`;
+        return h("li", { class: `cycle-steps__item${i === now ? " is-now" : ""}${i < now ? " is-done" : ""}` },
+          h("a", { class: "cycle-steps__link", href, attrs: i === now ? { "aria-current": "step" } : {} },
+            h("span", { class: "cycle-steps__label" }, h("span", { class: "cycle-steps__no", text: String(i + 1) }), h("span", { text: label })),
+            h("strong", { class: "cycle-steps__val", text: value }),
+            h("span", { class: "progress" }, bar)));
+      })),
+      cta || null,
       st.offline && h("p", { class: "cycle-bar__note", text: "غير متصل: الأرقام المعروضة من آخر مزامنة" }));
   }
 
@@ -121,13 +155,6 @@ export class DashboardView {
       h("p", { class: "cycle-bar__note", text: "تُسجَّل القراءة قراءةَ بداية دون فاتورة. أدخِل الديون السابقة من صفحة كل مشترك، ثم أنهِ الجولة وابدأ الدورة الأولى." }));
   }
 
-  /** يوم القراءة: يوم الدورة المحدد، أو يوم القراءة المعتاد بالإعدادات */
-  #isReadingDay(cy) {
-    const today = Fmt.isoDate();
-    const wd = this.#app.store.state.settings?.reading_weekday ?? 4;
-    return cy.scheduled_date === today || new Date().getDay() === wd;
-  }
-
   #progress(label, value, pct) {
     const bar = h("span", { class: "progress__fill" });
     bar.style.width = `${Math.min(100, pct)}%`;
@@ -136,19 +163,21 @@ export class DashboardView {
       h("div", { class: "progress" }, bar));
   }
 
-  #cards(st) {
-    const ratio = st.due_cycle ? Math.round(((st.collected_cycle ?? 0) / st.due_cycle) * 100) : 0;
-    // href: المربع بيفتح القائمة المقصودة (مثلاً مين عليه مستحقات)
-    const card = (label, value, sub, cls, ic, href) => h(href ? "a" : "div", { class: `stat-card stat-card--${cls}${href ? " stat-card--link" : ""}`, ...(href && { href }) },
-      h("div", { class: "stat-card__icon" }, icon(ic, 20)),
-      h("span", { class: "stat-card__label", text: label }),
-      h("strong", { class: "stat-card__value", text: value }),
-      sub && h("span", { class: "stat-card__sub", text: sub }));
-    return h("section", { class: "stat-cards" },
-      card("مستحقات الدورة", Fmt.money(st.due_cycle), `${st.readings_done} فاتورة`, "navy", "receipt"),
-      card("المحصّل", st.collected_cycle === null ? "—" : Fmt.money(st.collected_cycle), "من بداية الدورة", "teal", "wallet"),
-      card("مجموع الديون", Fmt.money(st.total_debt), `${st.debtors} مشترك عليه مستحقات`, "danger", "alert", st.debtors > 0 ? "#/customers?f=debt&s=debt" : null),
-      card("نسبة التحصيل", st.collected_cycle === null ? "—" : `${ratio}%`, st.disconnected ? `${st.disconnected} مفصول` : null, "amber", "chart"));
+  /** لوحة الفلوس (بدل 4 مربعات): المحصّل من المستحق برقم كبير، وتحته سطر المتبقي والديون */
+  #money(st) {
+    const has = st.collected_cycle !== null && st.collected_cycle !== undefined;
+    const due = Number(st.due_cycle ?? 0);
+    const got = Number(st.collected_cycle ?? 0);
+    const bar = h("span", { class: "progress__fill" });
+    bar.style.width = `${due ? Math.min(100, (got / due) * 100) : 0}%`;
+    return h("section", { class: "card money" },
+      h("span", { class: "money__label" }, "تحصيل الدورة ", h("bdi", { text: String(st.cycle.number) }), has && due ? [" · ", h("bdi", { text: Fmt.percent(got, due) })] : null),
+      h("p", { class: "money__big" }, h("strong", { class: "money__value", text: has ? Fmt.money(got) : "—" }), h("span", { class: "money__of", text: ` من ${Fmt.money(due)}` })),
+      h("div", { class: "progress progress--teal" }, bar),
+      h("a", { class: "money__line stat-card--link", href: st.debtors > 0 ? "#/customers?f=debt&s=debt" : "#/customers" }, h("span", { class: "money__parts" },
+        h("span", {}, "المتبقي ", h("b", { text: has ? Fmt.money(Math.max(0, due - got)) : "—" })),
+        h("span", {}, "الديون ", h("b", { class: "money__debt", text: Fmt.money(st.total_debt) }), " على ", ...count(Number(st.debtors ?? 0), ["مشترك واحد", "مشتركَين", "مشتركين", "مشتركاً"]))),
+        icon("chevronLeft", 18)));
   }
 
   #lateList() {
@@ -172,52 +201,11 @@ export class DashboardView {
     late.length > 8 && h("a", { class: "link-more", href: "#/customers?f=late", text: `عرض الكل (${late.length})` })];
   }
 
-  #chart(history) {
-    if (!history.length) return this.#stats ? emptyState("لا توجد دورات بعد", "chart") : h("div", { class: "center-pad" }, spinner());
-    const W = 480, H = 200, pad = 28, n = history.length;
-    const max = Math.max(1, ...history.map((x) => Math.max(Number(x.invoiced), Number(x.collected))));
-    const slot = (W - pad) / n, bw = Math.min(18, slot / 3);
-    const y = (v) => H - pad - (Number(v) / max) * (H - pad - 10);
-    const g = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "رسم التحصيل" });
-    for (let i = 0; i <= 3; i++) {
-      const yy = 10 + ((H - pad - 10) * i) / 3;
-      g.append(svgEl("line", { x1: pad, x2: W, y1: yy, y2: yy, class: "chart__grid" }));
-    }
-    history.forEach((x, i) => {
-      // من اليمين لليسار: أقدم دورة باليمين
-      const cx = W - (i + 0.5) * slot;
-      const inv = svgEl("rect", { x: cx + 1, y: y(x.invoiced), width: bw, height: H - pad - y(x.invoiced), rx: 3, class: "chart__bar chart__bar--due" });
-      inv.append(svgEl("title", {}, `مستحق ${Fmt.money(x.invoiced)}`));
-      const col = svgEl("rect", { x: cx - bw - 1, y: y(x.collected), width: bw, height: H - pad - y(x.collected), rx: 3, class: "chart__bar chart__bar--paid" });
-      col.append(svgEl("title", {}, `محصّل ${Fmt.money(x.collected)}`));
-      g.append(inv, col, svgEl("text", { x: cx, y: H - 8, class: "chart__label", "text-anchor": "middle" }, String(x.number)));
-    });
-    return h("div", {}, g, h("div", { class: "legend" },
-      h("span", { class: "legend__item legend__item--due", text: "المستحق" }),
-      h("span", { class: "legend__item legend__item--paid", text: "المحصّل" })));
-  }
-
-  #methods(m) {
-    const total = Object.values(m).reduce((a, b) => a + Number(b), 0);
-    if (!total) return emptyState("لا توجد دفعات في الدورة الحالية", "wallet");
-    const bar = h("div", { class: "stack-bar" });
-    const rows = [];
-    for (const [k, label] of Object.entries(METHODS)) {
-      const v = Number(m[k] ?? 0);
-      const seg = h("span", { class: `stack-bar__seg stack-bar__seg--${k}` });
-      seg.style.width = `${(v / total) * 100}%`;
-      bar.append(seg);
-      rows.push(h("li", { class: `method-row method-row--${k}` }, h("span", { class: "method-row__dot" }), h("span", { text: label }),
-        h("strong", { text: Fmt.money(v) }), h("span", { class: "muted", text: Fmt.percent(v, total) })));
-    }
-    return h("div", {}, bar, h("ul", { class: "method-list" }, rows));
-  }
-
   #alerts() {
     const head = sectionTitle("التنبيهات", h("a", { class: "link-more", href: "#/notifications", text: "عرض الكل" }));
     if (!this.#notes.length) return [head, emptyState("لا توجد تنبيهات جديدة", "bell")];
     return [head, h("ul", { class: "alert-list" }, this.#notes.map((n) => h("li", { class: `alert-item alert-item--${n.kind}` },
-      h("strong", { text: n.title }), n.body && h("span", { class: "muted", text: n.body }), h("time", { class: "muted", text: Fmt.ago(n.created_at) }))))];
+      h("strong", { text: n.title }), h("time", { class: "muted", text: Fmt.ago(n.created_at) }))))];
   }
 
   /** رقم الدورة الجاية: بعد الحالية، أو بعد الرقم الأساسي من الإعدادات (مثلاً 5 من كشف قديم ← 6) */
