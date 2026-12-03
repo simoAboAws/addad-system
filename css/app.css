@@ -1089,3 +1089,20 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 /* الإعدادات (3/12): شريط تنقّل ثابت بين الأقسام */
 .settings-nav { position: sticky; top: calc(var(--safe-t) + 60px); z-index: 6; background: var(--bg); padding-block: 8px; }
 .settings__sec { scroll-margin-top: calc(var(--safe-t) + 120px); }
+/* «ما الجديد» (3/12): دليل لأول مرة بعد التحديث */
+.wn { display: grid; gap: 12px; justify-items: center; text-align: center; padding-top: 4px; }
+.wn__icon { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--navy); color: var(--amber); }
+.wn__title { font-family: var(--font-head); font-size: 20px; line-height: 1.4; }
+.wn__intro { color: var(--text-2); font-size: 15.5px; line-height: 1.8; }
+.wn__cmp { display: grid; gap: 8px; width: 100%; text-align: start; }
+.wn__box { position: relative; padding: 12px 14px; border-radius: var(--radius); border: 1px solid var(--border); font-size: 14.5px; line-height: 1.75; }
+.wn__box--before { background: var(--surface-2); color: var(--muted); }
+.wn__box--after { background: color-mix(in srgb, var(--teal) 7%, var(--surface)); border-color: color-mix(in srgb, var(--teal) 35%, var(--border)); color: var(--text); }
+.wn__tag { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 10px; border-radius: 99px; margin-bottom: 4px; background: var(--surface-3); color: var(--text-2); }
+.wn__box--after .wn__tag { background: var(--teal); color: #fff; }
+.wn__dots { display: flex; gap: 6px; margin-top: 4px; }
+.wn__dot { width: 7px; height: 7px; border-radius: 99px; background: var(--border-strong); transition: width var(--dur) var(--ease), background-color var(--dur) var(--ease); }
+.wn__dot.is-on { width: 20px; background: var(--amber); }
+.modal--whatsnew .modal__foot { display: flex; align-items: center; gap: 8px; }
+.wn__spacer { flex: 1; }
+.modal--whatsnew .modal__foot .btn--primary { min-width: 120px; }
