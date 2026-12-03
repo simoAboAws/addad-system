@@ -1,11 +1,34 @@
-// «ما الجديد»: دليل لأول مرة بعد تحديث إعادة التنظيم (3/12). بيظهر مرة وحدة على كل جهاز،
-// بخطوات (التالي / السابق / تخطي)، ولكل قسم: كيف كان وكيف أصبح. وبيرجع من «المزيد».
+// الدليل داخل التطبيق، بخطوات (التالي / السابق / تخطي)، مرة وحدة على كل جهاز، وبيرجع من «المزيد»:
+// - الشركات القديمة: «ما الجديد» بعد تحديث إعادة التنظيم (3/12): لكل قسم كيف كان وكيف أصبح.
+// - الشركات الجديدة (أُنشئت بعد التحديث): «دليل الاستخدام» تعريفي بخطوات العمل من البداية.
 import { h, icon, mount } from "../core/dom.js";
 import { Modal } from "../ui/components.js";
 
 const KEY = "addad.whatsnew";
 // غيّر الرقم مع كل إصدار فيه دليل جديد
 export const WHATSNEW_VERSION = "2026-12-redesign";
+
+// الشركة اللي انعملت من هالتاريخ وطالع ما شافت الشكل القديم، فبتاخد الدليل التعريفي
+const RELEASE_DATE = "2026-12-04";
+
+const INTRO = [
+  { ic: "star", title: "مرحباً بك في «عدّاد»",
+    intro: "يساعدك «عدّاد» على إدارة المشتركين وقراءات العدادات والفواتير والتحصيل في مكان واحد. تعرّف على طريقة العمل في خطوات قصيرة." },
+  { ic: "settings", title: "ابدأ بالإعدادات", admin: true,
+    intro: "من «المزيد» ثم «الإعدادات»، حدّد سعر الكيلو ويوم القراءة ومهلة السداد ونصوص الرسائل. يمكنك تعديلها لاحقاً في أي وقت." },
+  { ic: "users", title: "أضف المشتركين",
+    intro: "من صفحة «المشتركون» اضغط زر «+» الأصفر لإضافة مشترك، أو استورد قائمتك دفعة واحدة من ملف Excel من «الإعدادات». استخدم الشرائح أعلى القائمة للتصفية، ويدل الشريط الملوّن بجانب البطاقة على حالة السداد." },
+  { ic: "gauge", title: "سجّل القراءات",
+    intro: "اضغط «القراءة» في الشريط السفلي، وأدخل الرقم الظاهر على العداد، ثم «حفظ والتالي» للانتقال إلى المشترك التالي. تعمل القراءات دون اتصال بالإنترنت، وتُرفع تلقائياً عند عودة الاتصال." },
+  { ic: "home", title: "تابع الدورة من الرئيسية", admin: true,
+    intro: "تعرض الرئيسية مراحل الدورة بالترتيب: القراءات، ثم الرسائل، ثم التحصيل. ويرشدك الزر الأصفر دائماً إلى الخطوة التالية." },
+  { ic: "message", title: "أرسل الفواتير", admin: true,
+    intro: "بعد اكتمال القراءات، افتح «الرسائل» واضغط «معاينة وإرسال رسائل الدورة» لإرسال فاتورة كل مشترك إلى جواله برسالة نصية." },
+  { ic: "wallet", title: "سجّل الدفعات",
+    intro: "افتح صفحة المشترك واضغط «تسجيل دفعة». يتحدّث رصيده فوراً، ويمكن إرسال إيصال له برسالة نصية." },
+  { ic: "checkCircle", title: "يمكنك العودة إلى هذا الدليل في أي وقت",
+    intro: "من صفحة «المزيد» ثم «دليل الاستخدام». نتمنى لك عملاً موفقاً." },
+];
 
 const SLIDES = [
   { ic: "star", title: "مرحباً بك في الإصدار الجديد من «عدّاد»",
@@ -35,6 +58,14 @@ const SLIDES = [
 const seen = () => { try { return localStorage.getItem(KEY) === WHATSNEW_VERSION; } catch { return true; } };
 const markSeen = () => { try { localStorage.setItem(KEY, WHATSNEW_VERSION); } catch { /* تخزين غير متاح */ } };
 
+/** شركة جديدة (أُنشئت بعد التحديث)؟ بتاخد الدليل التعريفي بدل «كان / أصبح» */
+export function isNewCompany(app) {
+  const created = app.store.state.company?.created_at;
+  return !!created && String(created).slice(0, 10) >= RELEASE_DATE;
+}
+
+export const guideLabel = (app) => isNewCompany(app) ? "دليل الاستخدام" : "ما الجديد في عدّاد";
+
 /** يفتح الدليل مرة وحدة بعد التحديث. الاختبارات الآلية (webdriver) بتتخطاه إلا مع ?whatsnew */
 export function maybeShowWhatsNew(app) {
   if (app.store.isPlatform || seen()) return;
@@ -44,7 +75,8 @@ export function maybeShowWhatsNew(app) {
 }
 
 export function openWhatsNew(app) {
-  const slides = SLIDES.filter((s) => !s.admin || app.store.isAdmin);
+  const intro = isNewCompany(app);
+  const slides = (intro ? INTRO : SLIDES).filter((s) => !s.admin || app.store.isAdmin);
   let i = 0;
   let m;
   const body = h("div", { class: "wn" });
@@ -70,7 +102,7 @@ export function openWhatsNew(app) {
   next.addEventListener("click", () => { if (i < slides.length - 1) { i++; draw(); } else m.close(); });
   skip.addEventListener("click", () => m.close());
   draw();
-  m = new Modal({ title: "ما الجديد في عدّاد", size: "sm", body, footer: [skip, h("span", { class: "wn__spacer" }), back, next], onClose: markSeen });
+  m = new Modal({ title: guideLabel(app), size: "sm", body, footer: [skip, h("span", { class: "wn__spacer" }), back, next], onClose: markSeen });
   m.element.classList.add("modal--whatsnew");
   m.open();
 }
