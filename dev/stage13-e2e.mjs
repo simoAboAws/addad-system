@@ -107,13 +107,15 @@ check((await rpc(staffTok, "submit_opening_reading", { p_customer: ids["أمجد
 // ---------- المدير: تعديل قراءة البداية + الدين السابق ----------
 await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, ids["أمجد"]);
 await p.waitForSelector(".detail");
-await p.click("text=تعديل قراءة البداية");
+await p.click('button[aria-label="إجراءات أخرى"]');
+await p.click(".modal.is-open >> text=تعديل قراءة البداية");
 await p.fill('.modal.is-open input[name="value"]', "313");
 await p.fill('.modal.is-open textarea[name="reason"]', "تصحيح بعد المراجعة");
 await p.click('.modal.is-open .modal__foot button:has-text("حفظ")');
 await p.waitForSelector(".modal", { state: "detached" });
 check(Number((await get(bossTok, `customers?select=initial_reading&id=eq.${ids["أمجد"]}`))[0]?.initial_reading) === 313, "المدير عدّل قراءة البداية لأمجد (313)");
-await p.click("text=إضافة دين سابق");
+await p.click('button[aria-label="إجراءات أخرى"]');
+await p.click(".modal.is-open >> text=إضافة دين سابق");
 await p.fill('.modal.is-open input[name="amount"]', "120");
 await p.fill('.modal.is-open input[name="note"]', "دين قبل التطبيق");
 await p.screenshot({ path: `${OUT}stage13-5-debt.png` });
@@ -123,7 +125,8 @@ await p.waitForTimeout(800);
 check((await p.textContent(".balance-card")).includes("120"), "الرصيد صار 120");
 check((await p.textContent(".detail__body")).includes("دين قبل التطبيق"), "الدين ظاهر بكشف الحركات");
 // تصحيح 20
-await p.click("text=إضافة دين سابق");
+await p.click('button[aria-label="إجراءات أخرى"]');
+await p.click(".modal.is-open >> text=إضافة دين سابق");
 await p.selectOption('.modal.is-open select[name="kind"]', "fix");
 await p.fill('.modal.is-open input[name="amount"]', "20");
 await p.click('.modal.is-open .modal__foot button:has-text("حفظ")');

@@ -96,7 +96,8 @@ check(Number(r[0]?.price) === 0.5 && Number(r[0]?.final_amount) === 50, `الس�
 // ---------- حذف نهائي ----------
 await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, custId);
 await p.waitForSelector(".detail");
-await p.click(".detail >> text=حذف نهائي");
+await p.click('.detail button[aria-label="إجراءات أخرى"]');
+await p.click(".modal.is-open >> text=حذف نهائي");
 await p.waitForSelector(".modal.is-open");
 const del = '.modal.is-open .modal__foot .btn--danger';
 check(await p.isDisabled(del), "زر الحذف معطّل قبل كتابة الاسم");

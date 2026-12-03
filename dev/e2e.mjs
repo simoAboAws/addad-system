@@ -160,7 +160,7 @@ await shot(p, "customer-detail");
 const payToast = await toastText(p);
 
 // كشف PDF
-const [download] = await Promise.all([p.waitForEvent("download", { timeout: 15000 }).catch(() => null), p.click("text=كشف حساب PDF")]);
+const [download] = await Promise.all([p.waitForEvent("download", { timeout: 15000 }).catch(() => null), p.click('button[aria-label="إجراءات أخرى"]').then(() => p.click(".modal.is-open >> text=كشف حساب PDF"))]);
 if (download) await download.saveAs(`${OUT}statement.pdf`); else problems.push("statement PDF: no download");
 
 // تعديل قراءة بعد الإرسال (المدير مسموح)

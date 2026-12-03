@@ -736,11 +736,18 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .detail__title { flex: 1; min-width: 0; }
 .detail__title h2 { font-size: 21px; }
 .detail__title p { font-size: 13.5px; }
-.balance-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 16px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); flex-wrap: wrap; }
-.balance-card__value .amount { font-size: 30px; letter-spacing: -.01em; }
-.balance-card__meta { display: grid; justify-items: end; gap: 4px; font-size: 14px; font-weight: 600; }
-.detail__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.detail__actions .btn { min-height: 40px; font-size: 14px; padding: 0 12px; }
+/* بطاقة الرصيد (قرار 13أ): شريط لون حالة السداد مثل بطاقة القائمة */
+.balance-card { position: relative; overflow: hidden; display: grid; gap: 6px; padding: 14px 16px; padding-inline-start: 20px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
+.balance-card::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; width: 5px; background: var(--tone, var(--border-strong)); }
+.balance-card__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.balance-card__value .amount { font-size: 32px; letter-spacing: -.01em; font-family: var(--font-head); }
+.balance-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13.5px; font-weight: 500; }
+.balance-card__meta .ccard__reading { margin: 0; }
+/* الأزرار (قرار 12أ): زرّان رئيسيان + «⋯» */
+.detail__actions { display: flex; gap: 8px; }
+.detail__actions .btn { flex: 1; min-height: 48px; font-size: 15px; padding: 0 12px; }
+.detail__actions .icon-btn { flex: none; width: 48px; height: 48px; }
+.menu-item--ok { color: var(--ok-fg); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 4px; overflow-x: auto; scrollbar-width: none; }
 .tabs__btn { border: 0; background: transparent; padding: 10px 14px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; min-height: 44px; transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .tabs__btn:hover { color: var(--text-2); }
