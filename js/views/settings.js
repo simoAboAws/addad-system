@@ -312,20 +312,28 @@ export class SettingsView {
       } catch (e) { Toast.error(e.message); }
     }));
 
-    mount(this.#el,
-      this.#logoCard(),
-      h("section", { class: "card" }, sectionTitle("استيراد المشتركين من Excel"),
-        h("p", { class: "muted small", text: "إضافة المشتركين دفعة واحدة من ملف Excel، مع معاينة كاملة قبل الحفظ. القراءة الحالية تصبح القراءة الأولى، والمبلغ المستحق يُسجَّل رصيداً افتتاحياً دون رسوم اشتراك." }),
-        h("div", { class: "row-actions", style: { marginTop: "12px" } },
-          h("button", { class: "btn btn--primary", type: "button", disabled: !this.#app.store.writable, on: { click: () => openImport(this.#app) } }, h("span", { text: "استيراد من ملف Excel" })))),
-      h("section", { class: "card" }, sectionTitle("الأسعار"), this.#minToggle(updMin), prices, minLine,
-        h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." })),
-      this.#tiersCard(),
-      h("section", { class: "card" }, sectionTitle("التحويل"), transfer),
-      h("section", { class: "card" }, sectionTitle("الرسائل"), templates),
-      h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle, this.#cycleNumber()),
-      h("section", { class: "card" }, sectionTitle("ميزات إضافية"), features),
-      this.#resetCard(),
+    // تنظيم 3/12: الأقسام الأكثر استخداماً أولاً، وشريط تنقّل سريع بينها
+    const importCard = h("section", { class: "card" }, sectionTitle("استيراد المشتركين من Excel"),
+      h("p", { class: "muted small", text: "إضافة المشتركين دفعة واحدة من ملف Excel، مع معاينة كاملة قبل الحفظ. القراءة الحالية تصبح القراءة الأولى، والمبلغ المستحق يُسجَّل رصيداً افتتاحياً دون رسوم اشتراك." }),
+      h("div", { class: "row-actions", style: { marginTop: "12px" } },
+        h("button", { class: "btn btn--primary", type: "button", disabled: !this.#app.store.writable, on: { click: () => openImport(this.#app) } }, h("span", { text: "استيراد من ملف Excel" }))));
+    const sections = [
+      ["prices", "الأسعار", h("section", { class: "card" }, sectionTitle("الأسعار"), this.#minToggle(updMin), prices, minLine,
+        h("p", { class: "muted small", text: "يُحفظ أي تغيير في الأسعار ضمن السجل التاريخي، ولا تتأثر الفواتير السابقة." }))],
+      ["tiers", "الفئات", this.#tiersCard()],
+      ["cycle", "الدورة والتحصيل", h("section", { class: "card" }, sectionTitle("الدورة والتحصيل"), cycle, this.#cycleNumber())],
+      ["sms", "الرسائل", h("section", { class: "card" }, sectionTitle("الرسائل"), templates)],
+      ["transfer", "التحويل", h("section", { class: "card" }, sectionTitle("التحويل"), transfer)],
+      ["features", "ميزات إضافية", h("section", { class: "card" }, sectionTitle("ميزات إضافية"), features)],
+      ["logo", "الشعار", this.#logoCard()],
+      ["import", "الاستيراد", importCard],
+      ["reset", "إعادة الضبط", this.#resetCard()],
+    ];
+    for (const [id, , el] of sections) { el.id = `set-${id}`; el.classList.add("settings__sec"); }
+    const nav = h("nav", { class: "settings-nav filter-chips", attrs: { "aria-label": "أقسام الإعدادات" } },
+      sections.map(([id, label]) => h("button", { class: "chip chip--sm", type: "button", text: label,
+        on: { click: () => this.#el.querySelector(`#set-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) } })));
+    mount(this.#el, nav, sections.map(([, , el]) => el),
       h("div", { class: "sticky-save" }, save));
   }
 }

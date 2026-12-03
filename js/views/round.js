@@ -11,6 +11,23 @@ const HUGE_KWH = 1000;
 // تحديث بالخلفية أثناء الجولة: يبيّن قراءات الموظفين الثانيين أول بأول
 const LIVE_MS = 45000;
 const PANEL_KEY = "addad.round.panel";
+// زر «حفظ والتالي» ثابت فوق الشريط السفلي على الجوال. إذا الشاشة أقصر من المحتوى، تثبيته بيغطي آخر صف بلوحة الأرقام،
+// فبنرجّعه لمكانه الطبيعي (بينوصله بالتمرير) بدل ما يخفي الصفر والنقطة والمسح.
+function fitRoundNav() {
+  const nav = document.querySelector(".round__nav");
+  const keys = document.querySelectorAll(".round__pad .numpad__key");
+  if (!nav || !keys.length) return;
+  nav.classList.remove("round__nav--flow");
+  const last = keys[keys.length - 1].getBoundingClientRect();
+  if (nav.getBoundingClientRect().top >= last.bottom - 1) return;
+  nav.classList.add("round__nav--flow");
+  // ونمرّر الصفحة بمقدار الفرق بس، عشان الأرقام وزر الحفظ يبانوا مع بعض (اسم المشترك بيضل ظاهر فوق)
+  const bar = document.querySelector(".bottombar__puck:not([hidden])") || document.querySelector(".bottombar");
+  const limit = bar && getComputedStyle(document.querySelector(".bottombar")).display !== "none" ? bar.getBoundingClientRect().top : innerHeight;
+  const delta = nav.getBoundingClientRect().bottom - limit + 4;
+  if (delta > 0) scrollBy({ top: delta, behavior: "instant" });
+}
+addEventListener("resize", () => requestAnimationFrame(fitRoundNav));
 const savedPanel = () => { try { return localStorage.getItem(PANEL_KEY) ?? ""; } catch { return ""; } };
 
 /** عدد خانات الجزء الصحيح: 1415.5 → 4 */
@@ -163,6 +180,7 @@ export class RoundView {
 
     mount(this.#el, top, intro, h("div", { class: "round__layout" }, card, h("div", { class: "round__pad" }, already ? this.#readView(c) : this.#pad.element, nav)));
     this.#pad.set("");
+    requestAnimationFrame(fitRoundNav);
   }
 
   #setPanel(p) {
@@ -194,6 +212,7 @@ export class RoundView {
   }
 
   #update() {
+    requestAnimationFrame(fitRoundNav);
     const c = this.#c;
     if (!c || this.#isRead(c)) {
       if (this.#display) mount(this.#display, h("span", { class: "round__value is-empty", text: c ? Fmt.num(this.#opening ? c.initial_reading : c.current_value) : "" }));

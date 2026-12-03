@@ -16,6 +16,8 @@ export class Shell {
   #brandImg;
   #topLogo;
   #themeBtn;
+  #bottom;
+  #puck;
   #onTheme = () => this.#drawTheme();
 
   constructor(app) {
@@ -62,7 +64,7 @@ export class Shell {
     const navLink = (it, cls) => {
       const label = cls === "sidebar" ? it.sideLabel ?? it.label : it.label;
       const a = h("a", { class: `${cls}__link ${it.mobileOnly ? "mobile-only" : ""} ${it.accent && cls === "bottombar" ? "bottombar__link--accent" : ""}`, href: "#" + it.path, attrs: { "data-path": it.path } },
-        cls === "bottombar" && it.accent ? h("span", { class: "bottombar__bubble" }, icon(it.icon, 24)) : icon(it.icon, 22),
+        cls === "bottombar" ? h("span", { class: "bottombar__ico" }, icon(it.icon, 22)) : icon(it.icon, 22),
         h("span", { class: `${cls}__label`, text: label }));
       this.#navLinks.push(a);
       return a;
@@ -89,7 +91,10 @@ export class Shell {
         user));
 
     const bottomItems = items.filter((i) => i.bottom);
-    const bottom = h("nav", { class: "bottombar" }, bottomItems.map((it) => navLink(it, "bottombar")));
+    // الدائرة اللي بتنزلق للقسم المضغوط (حركة بس عند الضغط، قرار 2/12)
+    this.#puck = h("span", { class: "bottombar__puck", attrs: { "aria-hidden": "true" }, hidden: true });
+    const bottom = this.#bottom = h("nav", { class: "bottombar" }, this.#puck, bottomItems.map((it) => navLink(it, "bottombar")));
+    addEventListener("resize", () => this.#placePuck(false));
 
     this.#title = h("h1", { class: "topbar__title" });
     this.#sync = h("button", { class: "sync-badge", on: { click: () => this.#app.router.go("/outbox") } });
@@ -127,9 +132,24 @@ export class Shell {
       const p = a.dataset.path;
       a.classList.toggle("is-active", p === "/" ? path === "/" : path.startsWith(p) || (p === "/customers" && path.startsWith("/customer/")));
     }
+    this.#placePuck(true);
     this.#main.scrollTop = 0;
     window.scrollTo(0, 0);
     mount(this.#main, view.element ?? view.render());
+  }
+
+  /** الدائرة تحت أيقونة القسم المفتوح: بتنزلق لعنده (بدون حركة أول مرة وعند تغيير المقاس) */
+  #placePuck(animate) {
+    const puck = this.#puck, bar = this.#bottom;
+    if (!puck || !bar) return;
+    const link = bar.querySelector(".bottombar__link.is-active");
+    if (!link || !bar.offsetWidth) { puck.hidden = true; return; }
+    const first = puck.hidden;
+    puck.hidden = false;
+    puck.classList.toggle("is-reading", link.classList.contains("bottombar__link--accent"));
+    if (first || !animate) puck.classList.add("no-anim");
+    puck.style.transform = `translateX(${Math.round(link.offsetLeft + link.offsetWidth / 2)}px) translateX(-50%)`;
+    if (first || !animate) { void puck.offsetWidth; puck.classList.remove("no-anim"); }
   }
 
   #refreshChrome() {

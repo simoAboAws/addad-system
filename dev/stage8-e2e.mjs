@@ -60,7 +60,7 @@ await p.screenshot({ path: `${OUT}stage8-1-settings.png`, fullPage: true });
 
 // ---------- مشترك بالفئة ----------
 await p.evaluate(() => { location.hash = "#/customers"; });
-await p.click("text=مشترك جديد");
+await p.click("button.fab");
 await p.waitForSelector(".modal.is-open");
 await p.fill('.modal input[name="name"]', "مسجد الحي");
 await p.fill('.modal input[name="initial_reading"]', "100");
@@ -96,7 +96,8 @@ check(Number(r[0]?.price) === 0.5 && Number(r[0]?.final_amount) === 50, `الس�
 // ---------- حذف نهائي ----------
 await p.evaluate((id) => { location.hash = `#/customer/${id}`; }, custId);
 await p.waitForSelector(".detail");
-await p.click(".detail >> text=حذف نهائي");
+await p.click('.detail button[aria-label="إجراءات أخرى"]');
+await p.click(".modal.is-open >> text=حذف نهائي");
 await p.waitForSelector(".modal.is-open");
 const del = '.modal.is-open .modal__foot .btn--danger';
 check(await p.isDisabled(del), "زر الحذف معطّل قبل كتابة الاسم");
@@ -122,7 +123,8 @@ await d.fill('input[name="password"]', "devpass123");
 await d.click('button[type="submit"]');
 await d.waitForSelector(".company-card");
 const card = d.locator(".company-card", { hasText: "تجربة المرحلة 8" });
-await card.locator("text=حذف الشركة نهائياً").click();
+await card.locator('button[aria-label="إجراءات أخرى"]').click();
+await d.click(".modal.is-open >> text=حذف الشركة نهائياً");
 await d.waitForSelector(".modal.is-open .msg-stats");
 const purgeBtn = '.modal.is-open .modal__foot .btn--danger';
 check(await d.isDisabled(purgeBtn), "زر حذف الشركة معطّل قبل كتابة الاسم");

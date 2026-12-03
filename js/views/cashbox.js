@@ -79,8 +79,6 @@ export class CashboxView {
       this.#cycles.map((c) => h("option", { value: c.id, text: `الدورة ${c.number} · ${Fmt.dayDate(c.scheduled_date)}`, selected: c.id === cycle.id })));
     select.addEventListener("change", () => { this.#cycleId = select.value; this.#load().catch((e) => Toast.error(e.message)); });
 
-    const card = (label, value, cls, sub) => h("div", { class: `stat-card stat-card--${cls}` },
-      h("span", { class: "stat-card__label", text: label }), h("strong", { class: "stat-card__value", text: Fmt.money(value) }), sub && h("span", { class: "stat-card__sub", text: sub }));
     const count = (m) => `${valid.filter((p) => p.method === m).length} دفعة`;
 
     mount(this.#body,
@@ -88,11 +86,12 @@ export class CashboxView {
         sectionTitle("صندوق الدورة", h("div", { class: "row-actions" }, select,
           h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#export(cycle, payments, who, cust) } }, icon("download", 16), h("span", { text: "Excel" })))),
         h("p", { class: "muted", text: `من ${Fmt.dayDate(from)} ${Fmt.time(from)} حتى ${to ? `${Fmt.dayDate(to)} ${Fmt.time(to)} (بدء الدورة ${next.number})` : "الآن (الدورة ما زالت مفتوحة)"}` })),
-      h("section", { class: "stat-cards" },
-        card("نقدي", cash, "teal", count("cash")),
-        card("جوال باي", sum(valid, "jawwal_pay"), "amber", count("jawwal_pay")),
-        card("بال باي", sum(valid, "palpay"), "navy", count("palpay")),
-        card("المجموع", sum(valid), "navy", `${valid.length} دفعة`)),
+      // تنظيم 3/12: لوحة واحدة (المجموع كبير، وتحته سطر لكل طريقة) بدل 4 مربعات
+      h("section", { class: "card money cash-sum" },
+        h("span", { class: "money__label", text: "مجموع المقبوض في الدورة" }),
+        h("div", { class: "money__big" }, h("strong", { class: "money__value", text: Fmt.money(sum(valid)) }), h("span", { class: "money__of", text: `${valid.length} دفعة` })),
+        h("ul", { class: "cash-methods" }, [["cash", "نقدي", "teal"], ["jawwal_pay", "جوال باي", "amber"], ["palpay", "بال باي", "navy"]].map(([m, label, tone]) =>
+          h("li", { class: `cash-methods__row cash-methods__row--${tone}` }, h("span", { text: label }), h("span", { class: "muted small", text: count(m) }), h("strong", { text: Fmt.money(sum(valid, m)) }))))),
       this.#closingCard(cycle, cash, closing, !!to),
       h("section", { class: "card" }, sectionTitle("حسب المحصّل"),
         !valid.length ? emptyState("لا توجد دفعات في هذه الدورة", "wallet") :
@@ -103,12 +102,27 @@ export class CashboxView {
               h("span", { text: Fmt.money(v.palpay) }), h("strong", { text: Fmt.money(v.cash + v.jawwal_pay + v.palpay) }))))),
       h("section", { class: "card" }, sectionTitle(`الدفعات (${payments.length})`),
         !payments.length ? emptyState("لا توجد دفعات", "wallet") :
-          h("ul", { class: "ledger" }, payments.map((p) => h("li", { class: `ledger__row ${p.reversed ? "is-reversed" : ""}` },
+          this.#payList(payments, cust, who)));
+  }
+
+  #payList(payments, cust, who) {
+    const list = h("ul", { class: "ledger" });
+    let shown = 0;
+    const more = h("button", { class: "btn btn--ghost btn--block", type: "button" });
+    const draw = () => {
+      list.append(...payments.slice(shown, shown + 20).map((p) => h("li", { class: `ledger__row ${p.reversed ? "is-reversed" : ""}` },
             h("div", { class: "ledger__info" },
               h("strong", { text: cust[p.customer_id]?.name ?? "مشترك" }),
               h("span", { class: "muted", text: [Fmt.dateTime(p.created_at), METHODS[p.method], who[p.created_by], p.reference, p.reversed && "ملغاة"].filter(Boolean).join(" · ") })),
             h("span", { class: "amount amount--credit", text: Fmt.money(p.amount) }),
-            h("span", {}), h("span", {}))))));
+            h("span", {}), h("span", {}))));
+      shown = Math.min(payments.length, shown + 20);
+      more.hidden = shown >= payments.length;
+      more.textContent = `عرض المزيد (${Fmt.num(payments.length - shown)})`;
+    };
+    more.addEventListener("click", draw);
+    draw();
+    return [list, more];
   }
 
   #closingCard(cycle, expected, closing, ended) {

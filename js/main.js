@@ -22,6 +22,7 @@ import { SettingsView } from "./views/settings.js";
 import { StaffView } from "./views/staff.js";
 import { NotificationsView } from "./views/notifications.js";
 import { MoreView } from "./views/more.js";
+import { maybeShowWhatsNew } from "./views/whatsnew.js";
 import { OutboxView } from "./views/outbox.js";
 import { PlatformView } from "./views/platform.js";
 import { ExpensesView } from "./views/expenses.js";
@@ -151,6 +152,7 @@ class App {
     if (!this.#started) { this.#started = true; this.router.start(); } else this.router.resolve();
 
     this.outbox.sync();
+    maybeShowWhatsNew(this);
     if (this.store.isAdmin) {
       this.#unsubRealtime = this.api.subscribeNotifications(p.company_id, (n) => this.#onNotification(n));
       this.api.rpc("check_overdue").catch(() => {});

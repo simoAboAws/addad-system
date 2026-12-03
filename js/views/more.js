@@ -3,6 +3,7 @@ import { h, icon } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { installButton } from "../core/install.js";
 import { openOffSync } from "./offsync.js";
+import { openWhatsNew, guideLabel } from "./whatsnew.js";
 
 export class MoreView {
   #el;
@@ -24,6 +25,7 @@ export class MoreView {
         !s.isPlatform && link("/outbox", "المزامنة والعمليات المعلّقة", "refresh"),
         !s.isPlatform && h("button", { class: "menu-item", on: { click: () => openOffSync(app) } }, icon("zap", 22), h("span", { text: "المزامنة دون اتصال بالإنترنت" }), icon("chevronLeft", 18, "menu-item__chev"))),
       h("div", { class: "card menu" },
+        !s.isPlatform && h("button", { class: "menu-item", on: { click: () => openWhatsNew(app) } }, icon("star", 22), h("span", { text: guideLabel(app) }), icon("chevronLeft", 18, "menu-item__chev")),
         installButton({ cls: "menu-item menu-item--install", label: "تثبيت التطبيق على جهازك", iconSize: 22 }),
         h("button", { class: "menu-item", on: { click: () => app.toggleTheme() } }, icon("moon", 22), h("span", { text: "الوضع الداكن / الفاتح" })),
         h("button", { class: "menu-item menu-item--danger", on: { click: () => app.logout() } }, icon("logout", 22), h("span", { text: "تسجيل الخروج" }))),
