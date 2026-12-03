@@ -1,7 +1,7 @@
 // Service Worker: الموقع بيشتغل بالكامل بدون نت، وبيفتح فوراً من الكاش.
 // ⚠️ VERSION و SHELL بيتولّدوا تلقائياً: بعد أي تعديل على ملفات الموقع شغّل `node dev/sw-manifest.mjs`
 //    (بيحدّث كمان روابط modulepreload بـ index.html).
-const VERSION = "addad-58d8620b0c";
+const VERSION = "addad-6d601ddc0c";
 const SHELL = [
   "./",
   "manifest.webmanifest",

@@ -1106,3 +1106,6 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .modal--whatsnew .modal__foot { display: flex; align-items: center; gap: 8px; }
 .wn__spacer { flex: 1; }
 .modal--whatsnew .modal__foot .btn--primary { min-width: 120px; }
+.detail__actions .btn { min-width: 0; }
+.company-card .detail__actions .btn { font-size: 14px; padding: 0 8px; gap: 6px; overflow: hidden; }
+.company-card .detail__actions .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

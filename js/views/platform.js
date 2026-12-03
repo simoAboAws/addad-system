@@ -108,7 +108,7 @@ export class PlatformView {
       h("p", { class: "muted small", text: `المديرون: ${(c.admins ?? []).map((a) => `${a.full_name || ""} (@${a.username})${a.active ? "" : " موقوف"}`).join("، ") || "—"}` }),
       // تنظيم 3/12: زرّان رئيسيان، والباقي في «إجراءات أخرى» والحذف بآخرها
       h("div", { class: "detail__actions" },
-        h("button", { class: "btn btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 18), h("span", { text: "الباقة والاشتراك" })),
+        h("button", { class: "btn btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 18), h("span", { text: "الاشتراك" })),
         h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "تمت زيادة الحد بمقدار 50 مشتركاً")) } }, icon("arrowUp", 18), h("span", { text: "+50 مشترك" })),
         h("button", { class: "icon-btn icon-btn--soft", type: "button", attrs: { "aria-label": "إجراءات أخرى", "aria-haspopup": "dialog" }, on: { click: () => this.#menu(c) } }, icon("more", 22))));
   }
