@@ -2,6 +2,7 @@
 import { h, icon, mount } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Sms } from "../core/billing.js";
+import { maybeAskRating } from "./rating.js";
 import { Modal, Toast, busy, badge, emptyState, sectionTitle, spinner, select, errorState } from "../ui/components.js";
 
 const STATUS = { pending: ["قيد الانتظار", "muted"], sending: ["جارٍ الإرسال", "info"], sent: ["أُرسلت", "ok"], delivered: ["تم التسليم", "ok"], failed: ["فشل الإرسال", "danger"] };
@@ -143,7 +144,9 @@ export class MessagesView {
     try {
       const committed = await api.rpc("prepare_cycle_messages", { p_cycle: cycle.id, p_commit: true });
       const ids = committed.filter((r) => r.message_id && !r.already).map((r) => r.message_id);
-      await this.#send(ids, "إرسال");
+      const sent = await this.#send(ids, "إرسال");
+      // تقييم التطبيق بعد إرسال رسائل الدورة (مرة وحدة بالدورة)
+      if (sent > 0) maybeAskRating(this.#app, cycle);
     } catch (e) { Toast.error(e.message); }
   }
 
@@ -164,6 +167,7 @@ export class MessagesView {
       t.remove();
       await Promise.all([this.#load(), store.refresh().catch(() => {})]);
     }
+    return sent;
   }
 
   #broadcastCard() {

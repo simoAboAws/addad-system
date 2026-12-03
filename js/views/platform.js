@@ -13,16 +13,21 @@ export class PlatformView {
   #el;
   #list;
   #errors;
+  #ratings;
+  #rateTab = "all";
+  #rateRows = [];
   #names = {};
 
   constructor(app) {
     this.#app = app;
     this.#list = h("div", { class: "company-list" }, h("div", { class: "center-pad" }, spinner()));
     this.#errors = h("div", {}, h("div", { class: "center-pad" }, spinner()));
+    this.#ratings = h("div", {}, h("div", { class: "center-pad" }, spinner()));
     this.#el = h("div", { class: "page" },
       h("section", { class: "card" },
         sectionTitle("الشركات", h("button", { class: "btn btn--primary btn--sm", on: { click: () => this.#create() } }, icon("plus", 16), h("span", { text: "شركة جديدة" }))),
         this.#list),
+      h("section", { class: "card" }, sectionTitle("تقييمات المستخدمين"), this.#ratings),
       h("section", { class: "card" },
         sectionTitle("أخطاء الأجهزة (آخر 30 يوم)", h("div", { class: "row-actions" },
           h("button", { class: "btn btn--ghost btn--sm", on: { click: () => this.#loadErrors() } }, icon("refresh", 16), h("span", { text: "تحديث" })),
@@ -62,6 +67,43 @@ export class PlatformView {
     }
   }
 
+  // ---------- تقييمات المستخدمين (3/12): للتسويق بموافقة أصحابها ----------
+  async #loadRatings() {
+    try {
+      this.#rateRows = await this.#app.api.rpc("platform_ratings");
+      this.#drawRatings();
+    } catch (e) {
+      mount(this.#ratings, errorState(e, () => this.#loadRatings()));
+    }
+  }
+
+  #drawRatings() {
+    const rows = this.#rateRows;
+    if (!rows.length) { mount(this.#ratings, emptyState("لا توجد تقييمات بعد. يظهر التقييم للمدير بعد إرسال رسائل كل دورة.", "star")); return; }
+    const avg = rows.reduce((a, r) => a + r.stars, 0) / rows.length;
+    const publishable = (r) => r.consent && r.stars >= 4 && !!r.comment;
+    const TABS = [["all", "الكل", () => true], ["pub", "قابلة للنشر", publishable], ["low", "منخفضة", (r) => r.stars <= 3]];
+    const shown = rows.filter((TABS.find((t) => t[0] === this.#rateTab) ?? TABS[0])[2]);
+    const stars = (n) => h("span", { class: "stars", attrs: { "aria-label": `${n} من 5` } }, [1, 2, 3, 4, 5].map((k) => icon("star", 15, k <= n ? "is-on" : "")));
+    const copy = (r) => {
+      const text = `«${r.comment}»
+${r.person}، ${r.company}`;
+      navigator.clipboard?.writeText(text).then(() => Toast.ok("تم نسخ التقييم، وهو جاهز للنشر"), () => Toast.error("تعذّر النسخ"));
+    };
+    mount(this.#ratings,
+      h("div", { class: "rate-sum" },
+        h("strong", { class: "rate-sum__avg", text: avg.toFixed(1) }), stars(Math.round(avg)),
+        h("span", { class: "muted", text: `${rows.length} تقييم · ${rows.filter(publishable).length} قابلة للنشر` })),
+      h("div", { class: "filter-chips" }, TABS.map(([id, label, test]) => h("button", { class: `chip chip--sm ${id === this.#rateTab ? "is-active" : ""}`, type: "button",
+        on: { click: () => { this.#rateTab = id; this.#drawRatings(); } } }, h("span", { text: label }), h("span", { class: "chip__count", text: String(rows.filter(test).length) })))),
+      !shown.length ? emptyState("لا توجد تقييمات ضمن هذا التصنيف", "star") :
+        h("ul", { class: "rate-list" }, shown.map((r) => h("li", { class: `rate-item ${r.stars <= 2 ? "is-low" : ""}` },
+          h("div", { class: "rate-item__head" }, stars(r.stars), h("time", { class: "muted small", text: Fmt.dateTime(r.created_at) })),
+          r.comment && h("p", { class: "rate-item__text", text: r.comment }),
+          h("p", { class: "muted small", text: [r.person, r.company, r.cycle_no && `الدورة ${r.cycle_no}`, r.consent ? "وافق على النشر" : "لم يوافق على النشر"].filter(Boolean).join(" · ") }),
+          publishable(r) && h("button", { class: "btn btn--ghost btn--sm", type: "button", on: { click: () => copy(r) } }, icon("share", 16), h("span", { text: "نسخ للنشر" }))))));
+  }
+
   async #clearErrors() {
     if (!(await Modal.confirm({ title: "مسح سجل الأخطاء", text: "سيتم حذف جميع الأخطاء المسجّلة نهائياً.", danger: true, confirmText: "مسح" }))) return;
     try {
@@ -78,6 +120,7 @@ export class PlatformView {
       const rows = await this.#app.api.rpc("platform_companies");
       this.#names = Object.fromEntries(rows.map((c) => [c.id, c.name]));
       this.#loadErrors();
+      this.#loadRatings();
       mount(this.#list, rows.length ? rows.map((c) => this.#card(c)) : emptyState("لا توجد شركات بعد. ابدأ بإضافة أول شركة.", "building", h("button", { class: "btn btn--primary", type: "button", on: { click: () => this.#create() } }, icon("plus", 16), h("span", { text: "إضافة شركة" }))));
     } catch (e) {
       mount(this.#list, errorState(e, () => this.#load()));

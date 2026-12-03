@@ -1109,3 +1109,27 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .detail__actions .btn { min-width: 0; }
 .company-card .detail__actions .btn { font-size: 14px; padding: 0 8px; gap: 6px; overflow: hidden; }
 .company-card .detail__actions .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* تقييم التطبيق (3/12) */
+.rate { display: grid; gap: 12px; justify-items: center; text-align: center; }
+.rate__stars { display: flex; gap: 4px; direction: ltr; }
+.rate__star { border: 0; background: transparent; padding: 4px; color: var(--border-strong); border-radius: var(--radius-sm); transition: transform var(--dur) var(--ease), color var(--dur) var(--ease); }
+.rate__star .icon { fill: transparent; }
+.rate__star.is-on { color: var(--amber-2); }
+.rate__star.is-on .icon { fill: var(--amber); }
+.rate__star:active { transform: scale(.88); }
+.rate__label { min-height: 1.4em; font-weight: 700; color: var(--text-2); margin-top: -6px; }
+.rate textarea { width: 100%; }
+.rate__consent { display: flex; gap: 10px; align-items: flex-start; text-align: start; font-size: 14px; width: 100%; }
+.rate__consent input { width: 20px; height: 20px; margin-top: 2px; flex: none; accent-color: var(--teal); }
+.modal--rating .modal__foot .btn { flex: 1; }
+.stars { display: inline-flex; gap: 1px; direction: ltr; color: var(--border-strong); }
+.stars .icon { fill: transparent; }
+.stars .is-on { color: var(--amber-2); fill: var(--amber); }
+.rate-sum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.rate-sum__avg { font-family: var(--font-head); font-size: 30px; }
+.rate-list { display: grid; gap: 8px; margin-top: 10px; }
+.rate-item { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); justify-items: start; }
+.rate-item.is-low { border-color: color-mix(in srgb, var(--danger-fg) 40%, var(--border)); background: var(--danger-bg); }
+.rate-item__head { display: flex; justify-content: space-between; width: 100%; align-items: center; }
+.rate-item__text { font-size: 15px; line-height: 1.7; }
+.rate-list, .rate-item { width: 100%; box-sizing: border-box; }
