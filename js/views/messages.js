@@ -79,9 +79,8 @@ export class MessagesView {
     const stuck = mine.filter((m) => m.status === "pending");
     mount(this.#cycleBox,
       sectionTitle(`رسائل الدورة ${cycle.number}`),
-      h("div", { class: "msg-stats" },
-        this.#stat("قراءات جاهزة", readings), this.#stat("أُرسلت", count(["sent", "delivered"]), "ok"),
-        this.#stat("تم التسليم", count(["delivered"]), "ok"), this.#stat("فشلت / لم تُسلَّم", failed.length, failed.length ? "danger" : "")),
+      // تنظيم 3/12: سطر تقدّم واحد بدل 4 مربعات
+      this.#progress(readings, count(["sent", "delivered"]), count(["delivered"]), failed.length),
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn--amber btn--lg", disabled: !this.#app.store.writable, on: { click: (e) => busy(e.currentTarget, () => this.#preview(cycle)) } },
           icon("send", 20), h("span", { text: "معاينة وإرسال رسائل الدورة" })),
@@ -89,9 +88,19 @@ export class MessagesView {
           icon("refresh", 18), h("span", { text: `إعادة إرسال الرسائل الفاشلة (${failed.length})` })),
         stuck.length > 0 && h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#send(stuck.map((m) => m.id), "إرسال")) } },
           h("span", { text: `إرسال الرسائل المعلّقة (${stuck.length})` })),
-        h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#syncDelivery(true)) } },
-          icon("refresh", 18), h("span", { text: "تحديث حالة التسليم" }))),
+        h("button", { class: "btn btn--ghost btn--sm", on: { click: (e) => busy(e.currentTarget, () => this.#syncDelivery(true)) } },
+          icon("refresh", 16), h("span", { text: "تحديث حالة التسليم" }))),
       h("p", { class: "muted small", text: "لا تُرسل الرسالة أكثر من مرة للمشترك نفسه في الدورة ذاتها. وبعد الإرسال، يصبح تعديل القراءة متاحاً للمدير فقط." }));
+  }
+
+  #progress(ready, sent, delivered, failed) {
+    const pct = ready ? Math.min(100, Math.round((sent / ready) * 100)) : 0;
+    const part = (n, label, cls = "") => h("span", { class: `msg-line__part ${cls}` }, h("strong", { text: Fmt.num(n) }), h("span", { text: label }));
+    return h("div", { class: "msg-line" },
+      h("div", { class: "msg-line__head" }, h("span", { class: "muted", text: "أُرسلت إلى" }),
+        h("strong", { class: "msg-line__big" }, h("bdi", { text: `${Fmt.num(sent)} من ${Fmt.num(ready)}` })), h("span", { class: "muted", text: "قراءة جاهزة" })),
+      h("div", { class: "progress progress--teal", attrs: { role: "progressbar", "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" } }, Object.assign(h("span", { class: "progress__fill" }), { style: `width:${pct}%` })),
+      h("div", { class: "msg-line__parts" }, part(delivered, "تم التسليم", "is-ok"), part(failed, "فشلت أو لم تُسلَّم", failed ? "is-bad" : "")));
   }
 
   #stat(label, n, cls = "") {
@@ -187,8 +196,10 @@ export class MessagesView {
         await this.#send(ids, "إرسال");
       } catch (e) { Toast.error(e.message); }
     }));
-    return h("section", { class: "card" }, sectionTitle("رسالة جماعية"),
-      h("div", { class: "stack" }, text, counter, h("div", { class: "row-actions" }, audience, send)));
+    // مطويّة افتراضياً عشان ما تشتّت عن رسائل الدورة
+    return h("details", { class: "card fold" },
+      h("summary", { class: "fold__head" }, icon("message", 20), h("span", { text: "رسالة جماعية" }), h("span", { class: "muted small", text: "إعلان لجميع المشتركين أو لفئة منهم" }), icon("chevronLeft", 18, "fold__chev")),
+      h("div", { class: "stack fold__body" }, text, counter, h("div", { class: "row-actions" }, audience, send)));
   }
 
   #drawLog() {

@@ -65,7 +65,7 @@ export class NotificationsView {
         h("span", { class: `push-card__icon ${st === "on" ? "is-on" : ""}` }, icon(st === "on" ? "bell" : "bellOff", 24)),
         h("div", {},
           h("strong", { text: "إشعارات الجوال: " + TEXT[0] }),
-          h("p", { class: "muted small", text: TEXT[1] }))),
+          st !== "on" && h("p", { class: "muted small", text: TEXT[1] }))),
       actions.length ? h("div", { class: "push-card__actions" }, actions) : null);
   }
 
@@ -104,14 +104,35 @@ export class NotificationsView {
     }
   }
 
+  /** تنظيم 3/12: الإشعارات مجمّعة حسب اليوم، وأول 30 مع «عرض المزيد» */
   #drawNotes(rows) {
     if (!rows.length) { mount(this.#body, emptyState("لا توجد إشعارات", "bell")); return; }
-    mount(this.#body, h("ul", { class: "notif-list" }, rows.map((n) => h("li", { class: `notif ${n.read_at ? "" : "is-unread"}` },
-      h("span", { class: `notif__icon notif__icon--${n.kind}` }, icon(ICON[n.kind] ?? "bell", 20)),
-      h("div", { class: "notif__text" },
-        n.data?.customer_id ? h("a", { href: `#/customer/${n.data.customer_id}` }, h("strong", { text: n.title })) : h("strong", { text: n.title }),
-        n.body && h("span", { class: "muted", text: n.body })),
-      h("time", { class: "muted small", text: Fmt.ago(n.created_at) })))));
+    const list = h("div", { class: "notif-days" });
+    const more = h("button", { class: "btn btn--ghost btn--block", type: "button" });
+    let shown = 0, lastDay = null, ul = null;
+    const dayOf = (d) => {
+      const x = new Date(d); const t = new Date();
+      const diff = Math.round((new Date(t.toDateString()) - new Date(x.toDateString())) / 86400000);
+      return diff === 0 ? "اليوم" : diff === 1 ? "أمس" : Fmt.dayDate(x);
+    };
+    const draw = () => {
+      for (const n of rows.slice(shown, shown + 30)) {
+        const day = dayOf(n.created_at);
+        if (day !== lastDay) { lastDay = day; ul = h("ul", { class: "notif-list" }); list.append(h("h3", { class: "notif-day", text: day }), ul); }
+        ul.append(h("li", { class: `notif ${n.read_at ? "" : "is-unread"}` },
+          h("span", { class: `notif__icon notif__icon--${n.kind}` }, icon(ICON[n.kind] ?? "bell", 20)),
+          h("div", { class: "notif__text" },
+            n.data?.customer_id ? h("a", { href: `#/customer/${n.data.customer_id}` }, h("strong", { text: n.title })) : h("strong", { text: n.title }),
+            n.body && h("span", { class: "muted", text: n.body })),
+          h("time", { class: "muted small", text: Fmt.time(n.created_at) })));
+      }
+      shown = Math.min(rows.length, shown + 30);
+      more.hidden = shown >= rows.length;
+      more.textContent = `عرض المزيد (${Fmt.num(rows.length - shown)})`;
+    };
+    more.addEventListener("click", draw);
+    draw();
+    mount(this.#body, list, more);
   }
 
   #drawAudit(rows) {

@@ -93,23 +93,41 @@ export class PlatformView {
 
   #card(c) {
     const expired = c.expires_at && c.expires_at < Fmt.isoDate();
+    // تنبيه التجديد: باقي 14 يوم أو أقل
+    const left = c.expires_at ? Math.round((new Date(c.expires_at) - new Date(Fmt.isoDate())) / 86400000) : null;
+    const soon = left != null && left >= 0 && left <= 14 ? left : null;
     return h("article", { class: "company-card" },
       h("div", { class: "company-card__head" },
         h("div", {}, h("h3", { text: c.name }), h("p", { class: "muted", text: `${c.plan_name} · ${SUB_LABEL[c.subscription]}${c.expires_at ? " · حتى " + Fmt.date(c.expires_at) : ""}` })),
-        c.status !== "active" ? badge("موقوفة", "danger") : expired ? badge("منتهٍ (للاطلاع فقط)", "warn") : badge("فعّالة", "ok")),
+        c.status !== "active" ? badge("موقوفة", "danger") : expired ? badge("منتهٍ (للاطلاع فقط)", "warn")
+          : soon != null ? badge(soon === 0 ? "ينتهي اليوم" : `ينتهي خلال ${soon} يوم`, "warn") : badge("فعّالة", "ok")),
       this.#usage("المشتركون", c.customers_count, c.max_customers),
       this.#usage("الموظفون", c.staff_count, c.max_staff),
       h("p", { class: `small status-line status-line--${c.sms_connected ? "ok" : "bad"}` }, icon(c.sms_connected ? "checkCircle" : "xCircle", 16),
         h("span", { text: c.sms_connected ? `خدمة الرسائل مفعّلة (${c.sms_sender ?? "دون اسم مرسل"})` : "خدمة الرسائل غير مفعّلة" })),
-      h("p", { class: "muted small", text: `المديرون: ${(c.admins ?? []).map((a) => `${a.full_name || ""} @${a.username}${a.active ? "" : " (موقوف)"}`).join("، ") || "—"}` }),
-      h("div", { class: "row-actions" },
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 16), h("span", { text: "الباقة والاشتراك" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "تمت زيادة الحد بمقدار 50 مشتركاً")) } }, icon("arrowUp", 16), h("span", { text: "+50 مشترك" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#sms(c) } }, icon("key", 16), h("span", { text: "مفتاح خدمة الرسائل" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#testSms(c) } }, icon("activity", 16), h("span", { text: "فحص الربط" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#logo(c) } }, icon("star", 16), h("span", { text: "الشعار" })),
-        h("button", { class: "btn btn--sm btn--ghost", on: { click: () => this.#admins(c) } }, icon("users", 16), h("span", { text: "المديرون" })),
-        h("button", { class: "btn btn--sm btn--danger-ghost", on: { click: () => this.#purge(c) } }, icon("trash", 16), h("span", { text: "حذف الشركة نهائياً" }))));
+      h("p", { class: "muted small", text: `المديرون: ${(c.admins ?? []).map((a) => `${a.full_name || ""} (@${a.username})${a.active ? "" : " موقوف"}`).join("، ") || "—"}` }),
+      // تنظيم 3/12: زرّان رئيسيان، والباقي في «إجراءات أخرى» والحذف بآخرها
+      h("div", { class: "detail__actions" },
+        h("button", { class: "btn btn--ghost", on: { click: () => this.#edit(c) } }, icon("edit", 18), h("span", { text: "الباقة والاشتراك" })),
+        h("button", { class: "btn btn--ghost", on: { click: (e) => busy(e.currentTarget, () => this.#update(c.id, { max_customers: c.max_customers + 50 }, "تمت زيادة الحد بمقدار 50 مشتركاً")) } }, icon("arrowUp", 18), h("span", { text: "+50 مشترك" })),
+        h("button", { class: "icon-btn icon-btn--soft", type: "button", attrs: { "aria-label": "إجراءات أخرى", "aria-haspopup": "dialog" }, on: { click: () => this.#menu(c) } }, icon("more", 22))));
+  }
+
+  #menu(c) {
+    let m;
+    const item = (ic, label, fn, danger = false) => h("button", { class: `menu-item ${danger ? "menu-item--danger" : ""}`, type: "button", on: { click: () => { m.close(); fn(); } } }, icon(ic, 20), h("span", { text: label }));
+    m = new Modal({
+      title: c.name, size: "sm",
+      body: h("div", { class: "list-menu" },
+        h("div", { class: "list-menu__group" },
+          item("key", "مفتاح خدمة الرسائل", () => this.#sms(c)),
+          item("activity", "فحص ربط الرسائل", () => this.#testSms(c)),
+          item("users", "المديرون", () => this.#admins(c)),
+          item("star", "الشعار", () => this.#logo(c))),
+        h("p", { class: "list-menu__label", text: "منطقة الخطر" }),
+        h("div", { class: "list-menu__group" }, item("trash", "حذف الشركة نهائياً", () => this.#purge(c), true))),
+    });
+    m.open();
   }
 
   #companyFields(c = {}) {
@@ -310,7 +328,7 @@ export class PlatformView {
   async #admins(c) {
     const api = this.#app.api;
     const list = h("ul", { class: "simple-list" }, (c.admins ?? []).map((a) => h("li", { class: "admin-row" },
-      h("span", {}, h("strong", { text: a.full_name || a.username }), h("span", { class: "muted ltr", text: ` @${a.username}` })),
+      h("span", {}, h("strong", { text: a.full_name || a.username }), h("span", { class: "muted ltr handle", text: `@${a.username}` })),
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn--sm btn--ghost", text: "كلمة المرور", on: { click: async () => {
           const pw = await Modal.prompt({ title: `كلمة مرور جديدة لـ ${a.username}`, label: "8 خانات على الأقل", confirmText: "تغيير" });

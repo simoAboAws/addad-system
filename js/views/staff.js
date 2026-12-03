@@ -57,7 +57,7 @@ export class StaffView {
     return h("div", { class: `staff-row ${p.active ? "" : "is-off"}` },
       h("div", { class: "staff-row__head" },
         h("div", { class: "avatar", text: (p.full_name || p.username).charAt(0) }),
-        h("div", {}, h("strong", { text: p.full_name || p.username }), h("span", { class: "muted ltr", text: ` @${p.username}` })),
+        h("div", {}, h("strong", { text: p.full_name || p.username }), h("span", { class: "muted ltr handle", text: `@${p.username}` })),
         !p.active && badge("موقوف", "muted")),
       perms,
       h("div", { class: "row-actions" },
