@@ -406,3 +406,60 @@ export async function openOpeningBalance(app, customer) {
   });
   return modal.open();
 }
+
+/** تغيير العداد (#21، المدير): القراءة الجاية بتنحسب من قراءة العداد الجديد، والرصيد والسجل القديم باقيين */
+export async function openMeterChange(app, customer, lastChange = null) {
+  const { store, api } = app;
+  if (!store.isAdmin) return Toast.error("تغيير العداد متاح للمدير فقط");
+  if (!store.writable) return Toast.error("انتهى الاشتراك، والنظام متاح للاطلاع فقط");
+  if (store.state.settings?.opening_round) return Toast.error("خلال الجولة الافتتاحية تُعدَّل قراءة البداية مباشرة بدلاً من تغيير العداد");
+  const c = store.customer(customer.id) ?? customer;
+  // آخر رقم محسوب للمشترك: قراءة الدورة الحالية إن وُجدت، وإلا القراءة السابقة
+  // (وإذا تغيّر العداد بعد قراءة الدورة الحالية: قراءة العداد الجديد)
+  const changedAfter = lastChange?.after_reading && c.read_this_cycle && lastChange.cycle_no === store.state.cycle?.number;
+  const base = Number(changedAfter ? lastChange.new_value : c.read_this_cycle ? c.current_value : c.prev_value ?? c.initial_reading ?? 0);
+  const oldFinal = input({ name: "old_final", inputmode: "decimal", dir: "ltr", placeholder: "اختياري" });
+  const newVal = input({ name: "new_value", inputmode: "decimal", dir: "ltr", value: "0" });
+  const meterNo = input({ name: "meter_no", dir: "ltr", placeholder: c.meter_no || "اختياري" });
+  const reason = h("textarea", { class: "input", name: "reason", attrs: { rows: 2, placeholder: "مثال: تلف العداد القديم" } });
+  const hint = h("p", { class: "muted small" });
+  const err = h("p", { class: "field__error" });
+  const num = (el) => (el.value.trim() === "" ? null : Number(Fmt.digits(el.value)));
+  const preview = () => {
+    const v = num(oldFinal);
+    if (v == null || !Number.isFinite(v)) { hint.textContent = "إذا تُركت فارغة، لا يُحتسب استهلاك الفترة الأخيرة على العداد القديم."; return; }
+    if (v < base) { hint.textContent = `القراءة أقل من آخر قراءة مسجّلة (${Fmt.num(base)}).`; return; }
+    const cons = Math.round((v - base) * 1000) / 1000;
+    hint.textContent = c.read_this_cycle || !store.state.cycle || store.state.cycle.status === "closed"
+      ? `يُضاف استهلاك ${Fmt.num(cons)} كيلو إلى رصيد المشترك بقيد تسوية بسعر الكيلو.`
+      : `تُسجَّل قراءةً للدورة الحالية (استهلاك ${Fmt.num(cons)} كيلو) وتصدر بها فاتورة عادية.`;
+  };
+  oldFinal.addEventListener("input", preview);
+  preview();
+  let modal;
+  const save = h("button", { class: "btn btn--primary", text: "تغيير العداد", type: "button" });
+  save.addEventListener("click", () => busy(save, async () => {
+    err.textContent = "";
+    const of = num(oldFinal), nv = num(newVal);
+    if (of != null && (!Number.isFinite(of) || of < 0)) { err.textContent = "القراءة الأخيرة للعداد القديم غير صحيحة"; return; }
+    if (of != null && of < base) { err.textContent = `القراءة الأخيرة للعداد القديم أقل من آخر قراءة مسجّلة (${Fmt.num(base)})`; return; }
+    if (nv == null || !Number.isFinite(nv) || nv < 0) { err.textContent = "يُرجى إدخال قراءة العداد الجديد"; return; }
+    try {
+      const r = await api.rpc("change_meter", { p_customer: c.id, p_new_value: nv, p_old_final: of, p_new_meter_no: meterNo.value.trim() || null, p_reason: reason.value.trim() });
+      await store.refreshCustomer(c.id).catch(() => {});
+      modal.close(true);
+      const amt = Number(r.change?.final_amount ?? 0);
+      Toast.ok(`تم تغيير العداد. تُحتسب القراءة القادمة من ${Fmt.num(nv)}${amt ? ` · أُضيف ${Fmt.money(amt)} عن العداد القديم` : ""}`);
+    } catch (e) { err.textContent = needOnline(e, "تغيير العداد"); }
+  }));
+  modal = new Modal({
+    title: "تغيير العداد",
+    body: h("div", { class: "stack" },
+      h("p", { class: "muted", text: `${c.name} · آخر قراءة مسجّلة ${Fmt.num(base)}. يبقى الرصيد والقراءات والفواتير السابقة كما هي للرجوع إليها.` }),
+      field("القراءة الأخيرة على العداد القديم", oldFinal), hint,
+      field("قراءة العداد الجديد", newVal, { hint: "تُحتسب القراءة القادمة ابتداءً من هذه القراءة" }),
+      field("رقم العداد الجديد", meterNo), field("السبب", reason, { hint: "يظهر في سجل قراءات المشترك" }), err),
+    footer: [h("button", { class: "btn btn--ghost", type: "button", text: "إلغاء", on: { click: () => modal.close() } }), save],
+  });
+  return modal.open();
+}

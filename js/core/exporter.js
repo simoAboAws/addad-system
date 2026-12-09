@@ -113,7 +113,7 @@ export class Exporter {
   static async backup(app) {
     const { api, store } = app;
     const cid = store.profile.company_id;
-    const tables = [["customers", "المشتركون"], ["cycles", "الدورات"], ["readings", "القراءات"], ["reading_edits", "تعديلات القراءات"],
+    const tables = [["customers", "المشتركون"], ["cycles", "الدورات"], ["readings", "القراءات"], ["reading_edits", "تعديلات القراءات"], ["meter_changes", "تغيير العدادات"],
       ["ledger", "الدفتر"], ["payments", "الدفعات"], ["messages", "الرسائل"], ["disconnections", "الفصل وإعادة التوصيل"],
       ["price_history", "سجل الأسعار"], ["company_settings", "الإعدادات"], ["expenses", "المصاريف"], ["main_meter_readings", "العداد الرئيسي"]];
     const ORDER = { company_settings: "company_id", cycles: "number", price_history: "effective_from" };

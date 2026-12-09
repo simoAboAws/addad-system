@@ -359,7 +359,7 @@ ${r.person}، ${r.company}`;
   /** نسخة احتياطية Excel لكل جداول الشركة (القيم المركّبة بتنكتب JSON) */
   async #backup(c) {
     const data = await this.#app.api.rpc("company_export", { p_company: c.id });
-    const NAMES = { customers: "المشتركون", cycles: "الدورات", readings: "القراءات", reading_edits: "تعديلات القراءات", ledger: "الدفتر",
+    const NAMES = { customers: "المشتركون", cycles: "الدورات", readings: "القراءات", reading_edits: "تعديلات القراءات", meter_changes: "تغيير العدادات", ledger: "الدفتر",
       payments: "الدفعات", messages: "الرسائل", disconnections: "الفصل والتوصيل", price_history: "سجل الأسعار", price_tiers: "فئات الأسعار",
       company_settings: "الإعدادات", expenses: "المصاريف", cash_closings: "مطابقة الصندوق", main_meter_readings: "العداد الرئيسي" };
     const flat = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v !== null && typeof v === "object" ? JSON.stringify(v) : v]));

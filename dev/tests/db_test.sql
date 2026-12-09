@@ -364,6 +364,63 @@ do $$ declare x uuid; y uuid; z uuid; cyc uuid; rx readings; ry readings; rz rea
     raise exception 'undo_min';
   exception when others then assert sqlerrm = 'undo_min', sqlerrm; end;
 end $$;
+-- المرحلة 20: تغيير العداد (#21)
+do $$ declare x uuid; y uuid; z uuid; cyc uuid; cyc2 uuid; px numeric; py numeric; pz numeric; r jsonb; rr readings;
+  bx numeric; by_ numeric; bz numeric; nz int; amt numeric; begin
+  begin
+    select id into x from customers where status = 'active' order by account_no limit 1;
+    select id into y from customers where status = 'active' order by account_no offset 1 limit 1;
+    select id into z from customers where status = 'active' order by account_no offset 2 limit 1;
+    cyc := (open_cycle() -> 'cycle' ->> 'id')::uuid;
+    select prev_value, balance into px, bx from customer_overview where id = x;
+    select prev_value into py from customer_overview where id = y;
+    select prev_value, balance into pz, bz from customer_overview where id = z;
+    -- الموظف ما بيقدر
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000c","role":"authenticated"}',true);
+    begin perform change_meter(x, 0); raise exception 'staff change';
+    exception when others then assert sqlerrm like '%للمدير%' or sqlerrm like '%صلاحية%', sqlerrm; end;
+    perform set_config('request.jwt.claims','{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}',true);
+    -- القراءة الأخيرة للعداد القديم أقل من السابقة = خطأ
+    begin perform change_meter(x, 0, px - 1); raise exception 'lower old final';
+    exception when others then assert sqlerrm like '%أقل من القراءة السابقة%', sqlerrm; end;
+    -- (أ) ما انقرأ بالدورة: آخر رقم على العداد القديم بيصير قراءة الدورة (فاتورة عادية)، والرصيد القديم باقي
+    r := change_meter(x, 0, px + 5, 'M-NEW', 'تلف العداد');
+    select * into rr from readings where customer_id = x and cycle_id = cyc;
+    assert rr.value = px + 5 and rr.previous_value = px and r -> 'change' ->> 'final_mode' = 'reading', r::text;
+    assert (r ->> 'balance')::numeric = bx + rr.final_amount, 'old balance kept + invoice';
+    assert (select meter_no from customers where id = x) = 'M-NEW', 'meter no';
+    assert (select prev_value from customer_overview where id = x) = px, 'current cycle still old prev';
+    -- (ب) انقرأ بالدورة: فرق الاستهلاك بقيد تسوية بدون حد أدنى
+    perform submit_reading(gen_random_uuid(), y, cyc, py + 1);
+    select * into rr from readings where customer_id = y and cycle_id = cyc;
+    select balance into by_ from customer_overview where id = y;
+    r := change_meter(y, 3, py + 4, null, '');
+    amt := (select final from calc_bill(3, rr.price, -1, 0));
+    assert r -> 'change' ->> 'final_mode' = 'adjustment' and (r -> 'change' ->> 'final_amount')::numeric = amt, r::text;
+    assert (select balance from customer_overview where id = y) = by_ + amt, 'adjustment added';
+    assert exists (select 1 from ledger where customer_id = y and kind = 'adjustment' and note like '%العداد القديم%'), 'adj note';
+    -- (ج) بدون قراءة أخيرة: القراءة الجاية بنفس الدورة من العداد الجديد، والرصيد ما بيتغيّر
+    select count(*) into nz from ledger where customer_id = z;
+    r := change_meter(z, 0);
+    assert (select count(*) from ledger where customer_id = z) = nz and (r ->> 'balance')::numeric = bz, 'no ledger change';
+    assert (select prev_value from customer_overview where id = z) = 0 and (select prev_new_meter from customer_overview where id = z), 'new meter prev';
+    perform submit_reading(gen_random_uuid(), z, cyc, 2);
+    select * into rr from readings where customer_id = z and cycle_id = cyc;
+    assert rr.previous_value = 0 and rr.consumption = 2, rr::text;
+    assert exists (select 1 from audit_log where action = 'meter_change' and entity_id = z::text), 'audit';
+    -- الدورة الجاية: x و y من قراءة العداد الجديد
+    cyc2 := (open_cycle() -> 'cycle' ->> 'id')::uuid;
+    assert (select prev_value from customer_overview where id = x) = 0 and (select prev_new_meter from customer_overview where id = x), 'x next cycle';
+    assert (select prev_value from customer_overview where id = y) = 3, 'y next cycle';
+    assert (select prev_value from customer_overview where id = z) = 2 and not (select prev_new_meter from customer_overview where id = z), 'z next cycle';
+    perform submit_reading(gen_random_uuid(), x, cyc2, 7);
+    select * into rr from readings where customer_id = x and cycle_id = cyc2;
+    assert rr.previous_value = 0 and rr.consumption = 7, rr::text;
+    -- القراءات القديمة باقية كمرجع
+    assert (select count(*) from readings where customer_id = x) >= 2 and (select count(*) from meter_changes where customer_id = x) = 1, 'history kept';
+    raise exception 'undo_meter';
+  exception when others then assert sqlerrm = 'undo_meter', sqlerrm; end;
+end $$;
 reset role;
 -- انتهاء الاشتراك = قراءة فقط
 update companies set expires_at = current_date - 1 where name like 'أحمد%';

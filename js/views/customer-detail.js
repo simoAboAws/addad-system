@@ -2,7 +2,7 @@
 import { h, icon, mount, starMark } from "../core/dom.js";
 import { Fmt } from "../core/format.js";
 import { Toast, Modal, statusBadge, balanceText, complianceMark, METHODS, emptyState, spinner, badge, errorState, busy, PAY_STATUS } from "../ui/components.js";
-import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer, openInitialReading, openOpeningBalance } from "./actions.js";
+import { openPaymentModal, openCustomerForm, openEditReading, toggleConnection, sendReminders, discardTempCustomer, openInitialReading, openOpeningBalance, openMeterChange } from "./actions.js";
 import { StatementPdf } from "../core/pdf.js";
 import { Billing } from "../core/billing.js";
 import { isCreate } from "../core/effects.js";
@@ -76,14 +76,16 @@ export class CustomerDetail {
     if (this.#c?._temp) { this.#data = this.#localData(); this.update(); return; }
     this.#loading = true;
     try {
-      const [ledger, readings, edits, payments, disc] = await Promise.all([
+      const [ledger, readings, edits, payments, disc, meters] = await Promise.all([
         api.select("ledger", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: true })),
         api.select("readings", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(30), "*, cycles(number, scheduled_date)"),
         api.select("reading_edits", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false })),
         api.select("payments", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(50)),
         api.select("disconnections", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(10)),
+        // تحديث 017: لو لسا ما انشغّل على القاعدة، الصفحة بتشتغل بدون سجل تغيير العداد
+        api.select("meter_changes", (q) => q.eq("customer_id", this.#id).order("created_at", { ascending: false }).limit(20)).catch((e) => { if (e.network) throw e; return []; }),
       ]);
-      this.#data = { ledger, readings, edits, payments, disc };
+      this.#data = { ledger, readings, edits, payments, disc, meters };
       this.#app.custHistory.put(this.#id, this.#data);
     } catch (e) {
       // بدون نت: التفاصيل المحفوظة على الجهاز من آخر مزامنة
@@ -131,6 +133,7 @@ export class CustomerDetail {
       store.isAdmin && !c._temp && c.balance > 0 && c.phone && { ic: "send", label: "تذكير بالسداد", go: () => sendReminders(this.#app, [c]) },
       store.can("customers") && store.writable && { ic: "edit", label: "تعديل البيانات", go: () => openCustomerForm(this.#app, c) },
       store.isAdmin && store.writable && !c._temp && { ic: "receipt", label: "إضافة دين سابق", go: () => openOpeningBalance(this.#app, c).then((ok) => ok && this.#load()) },
+      store.isAdmin && store.writable && !c._temp && c.status !== "archived" && !store.state.settings?.opening_round && { ic: "refresh", label: "تغيير العداد", go: () => openMeterChange(this.#app, c, this.#data?.meters?.[0]).then((ok) => ok && this.#load()) },
       store.isAdmin && store.writable && !c._temp && c.last_value == null && { ic: "gauge", label: "تعديل قراءة البداية", go: () => openInitialReading(this.#app, c).then((ok) => ok && this.#load()) },
     ].filter(Boolean);
     const danger = [
@@ -206,10 +209,16 @@ export class CustomerDetail {
 
   #readings(c) {
     const { readings, edits } = this.#data;
-    if (!readings.length) return emptyState("لا توجد قراءات بعد", "gauge");
+    const meters = this.#data.meters ?? [];
+    if (!readings.length && !meters.length) return emptyState("لا توجد قراءات بعد", "gauge");
     const { store } = this.#app;
     const latestId = readings[0]?.id;
-    return h("ul", { class: "readings" }, readings.map((r) => {
+    // تغييرات العداد بين القراءات حسب ترتيبها: بعد قراءة الدورة اللي صارت فيها (أو قبلها إذا ما كان منقري)
+    const pos = (x) => x._meter ? x.cycle_no * 2 + (x.after_reading ? 1 : 0) : (x.cycles?.number ?? 1e9) * 2;
+    const rows = [...readings, ...meters.map((m) => ({ ...m, _meter: true }))]
+      .sort((a, b) => pos(b) - pos(a) || (a._meter ? 1 : 0) - (b._meter ? 1 : 0) || String(b.created_at).localeCompare(String(a.created_at)));
+    return h("ul", { class: "readings" }, rows.map((r) => {
+      if (r._meter) return this.#meterRow(r);
       const rEdits = edits.filter((e) => e.reading_id === r.id);
       const canEdit = !r._local && r.id === latestId && store.can("readings") && store.writable && (store.isAdmin || !c.current_locked || r.cycle_id !== c.current_cycle_id);
       return h("li", { class: "readings__row" },
@@ -226,6 +235,23 @@ export class CustomerDetail {
         rEdits.length > 0 && h("ul", { class: "readings__edits" }, rEdits.map((e) => h("li", { class: "muted",
           text: `${Fmt.dateTime(e.created_at)}: ${Fmt.num(e.old_value)} ← ${Fmt.num(e.new_value)} (${Fmt.money(e.old_final)} ← ${Fmt.money(e.new_final)}). السبب: ${e.reason}` }))));
     }));
+  }
+
+  #meterRow(m) {
+    const old = m.old_final_value != null
+      ? `آخر قراءة للعداد القديم ${Fmt.num(m.old_final_value)} (السابقة ${Fmt.num(m.old_base)})` : `آخر قراءة مسجّلة ${Fmt.num(m.old_base)}`;
+    const bill = m.final_mode === "adjustment" && Number(m.final_amount) ? ` · أُضيف ${Fmt.money(m.final_amount)} بقيد تسوية`
+      : m.final_mode === "reading" ? ` · سُجّلت قراءةً للدورة ${m.cycle_no} بفاتورة ${Fmt.money(m.final_amount)}` : "";
+    const meterNo = m.new_meter_no && m.new_meter_no !== m.old_meter_no ? ` · رقم العداد ${m.old_meter_no || "—"} ← ${m.new_meter_no}` : "";
+    return h("li", { class: "readings__row readings__row--meter" },
+      h("div", { class: "readings__main" },
+        h("strong", { text: "تغيير العداد" }),
+        h("span", { class: "muted", text: Fmt.dayDate(m.created_at) })),
+      h("div", { class: "readings__vals" },
+        h("span", { text: `العداد الجديد يبدأ من ${Fmt.num(m.new_value)}` }),
+        h("span", { class: "muted", text: old + bill + meterNo })),
+      h("div", { class: "readings__bill" }, badge("عداد جديد", "info")),
+      m.reason && h("ul", { class: "readings__edits" }, h("li", { class: "muted", text: `السبب: ${m.reason}` })));
   }
 
   #info(c) {

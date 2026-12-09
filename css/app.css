@@ -762,6 +762,8 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .readings__bill { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
 .readings__edits { grid-column: 1 / -1; list-style: none; padding: 8px 10px; margin: 0; background: var(--warn-bg); border-radius: 8px; font-size: 13px; display: grid; gap: 4px; }
 .readings__row > .icon-btn { grid-column: 2; justify-self: end; }
+.readings__row--meter { background: var(--info-bg, var(--surface-2)); border-radius: 10px; padding: 12px; margin: 6px 0; border-bottom: 0; }
+.readings__row--meter .readings__edits { background: transparent; padding: 0; }
 .kv { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .simple-list li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
 .pay-head { display: grid; gap: 2px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border); }

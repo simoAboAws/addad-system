@@ -185,6 +185,32 @@ create table if not exists public.reading_edits (
   created_at  timestamptz not null default now()
 );
 
+-- تغيير العداد (#21): سجل ثابت لكل تبديل. القراءة الجاية بتنحسب من قراءة العداد الجديد (new_value)،
+-- والقراءات والفواتير والرصيد القديم بيضلوا زي ما هم. القراءة الأخيرة للعداد القديم اختيارية:
+-- إذا المشترك ما انقرأ بالدورة الحالية بتصير قراءة الدورة (فاتورة عادية)، وإلا قيد «تسوية» بفرق الاستهلاك.
+create table if not exists public.meter_changes (
+  id               uuid primary key default gen_random_uuid(),
+  company_id       uuid not null references public.companies(id) on delete cascade,
+  customer_id      uuid not null references public.customers(id) on delete cascade,
+  cycle_id         uuid references public.cycles(id) on delete set null,
+  -- ترتيب التبديل بالنسبة للقراءات: رقم الدورة وقتها (0 = قبل أول دورة)، وهل كان المشترك منقري فيها
+  -- (بما فيها القراءة الأخيرة للعداد القديم). القراءة الجاية بعد التبديل بتنحسب من new_value
+  cycle_no         int not null default 0,
+  after_reading    boolean not null default false,
+  old_meter_no     text not null default '',
+  new_meter_no     text not null default '',
+  old_base         numeric(14,3) not null,
+  old_final_value  numeric(14,3),
+  final_amount     numeric(12,2),
+  final_mode       text check (final_mode in ('reading','adjustment')),
+  ref_id           uuid,
+  new_value        numeric(14,3) not null check (new_value >= 0),
+  reason           text not null default '',
+  created_by       uuid,
+  created_at       timestamptz not null default now()
+);
+create index if not exists meter_changes_customer_idx on public.meter_changes(customer_id, created_at desc);
+
 -- دفتر الحساب: موجب = على الزبون، سالب = له.
 create table if not exists public.ledger (
   id          uuid primary key default gen_random_uuid(),
@@ -601,8 +627,12 @@ select
   cr.id                                                as current_reading_id,
   cr.value                                             as current_value,
   cr.final_amount                                      as current_invoice,
-  coalesce(pv.value, c.initial_reading)                as prev_value,
-  pv.created_at                                        as prev_read_at,
+  -- القراءة السابقة: آخر قراءة قبل الدورة الحالية، إلا إذا تغيّر العداد بعدها (#21) فقراءة العداد الجديد
+  case when (mc.created_at is not null and (pv.number is null or mc.cycle_no > pv.number or (mc.cycle_no = pv.number and mc.after_reading)))
+       then mc.new_value else coalesce(pv.value, c.initial_reading) end as prev_value,
+  case when (mc.created_at is not null and (pv.number is null or mc.cycle_no > pv.number or (mc.cycle_no = pv.number and mc.after_reading)))
+       then mc.created_at else pv.created_at end       as prev_read_at,
+  (mc.created_at is not null and (pv.number is null or mc.cycle_no > pv.number or (mc.cycle_no = pv.number and mc.after_reading))) as prev_new_meter,
   exists (select 1 from messages mm where mm.customer_id = c.id and mm.cycle_id = cur.cycle_id
           and mm.kind = 'reading' and mm.status in ('sending','sent','delivered')) as current_locked,
   m.sent_at                                            as invoice_sent_at,
@@ -632,8 +662,12 @@ left join lateral (
   where r.customer_id = c.id order by cy.number desc limit 1) lr on true
 left join lateral (select id, value, final_amount, entered_by, created_at from readings r where r.customer_id = c.id and r.cycle_id = cur.cycle_id) cr on true
 left join lateral (
-  select r.value, r.created_at from readings r join cycles cy on cy.id = r.cycle_id
+  select r.value, r.created_at, cy.number from readings r join cycles cy on cy.id = r.cycle_id
   where r.customer_id = c.id and cy.number < cur.number order by cy.number desc limit 1) pv on true
+left join lateral (
+  select m.new_value, m.created_at, m.cycle_no, m.after_reading from meter_changes m
+  where m.customer_id = c.id and (cur.number is null or m.cycle_no < cur.number or (m.cycle_no = cur.number and not m.after_reading))
+  order by m.cycle_no desc, m.after_reading desc, m.created_at desc limit 1) mc on true
 left join lateral (
   select sent_at from messages ms where ms.customer_id = c.id and ms.kind = 'reading' and ms.sent_at is not null
   order by ms.sent_at desc limit 1) m on true
@@ -662,16 +696,38 @@ left join lateral (
 -- القراءة السابقة للزبون قبل دورة معيّنة
 create or replace function public.previous_reading(cust uuid, before_cycle uuid)
 returns table(value numeric, read_at timestamptz)
-language sql stable security definer set search_path = public as $$
-  select coalesce(
-           (select r.value from readings r join cycles cy on cy.id = r.cycle_id
-            where r.customer_id = cust and cy.number < (select number from cycles where id = before_cycle)
-            order by cy.number desc limit 1),
-           (select initial_reading from customers where id = cust)),
-         (select r.created_at from readings r join cycles cy on cy.id = r.cycle_id
-          where r.customer_id = cust and cy.number < (select number from cycles where id = before_cycle)
-          order by cy.number desc limit 1)
-$$;
+language plpgsql stable security definer set search_path = public as $$
+declare n int; lr record; mc record;
+begin
+  select number into n from cycles where id = before_cycle;
+  select r.value, r.created_at, cy.number into lr from readings r join cycles cy on cy.id = r.cycle_id
+  where r.customer_id = cust and cy.number < n order by cy.number desc limit 1;
+  -- تغيير عداد (#21): آخر تبديل قبل هالدورة، أو خلالها قبل ما ينقرأ المشترك فيها.
+  -- لو التبديل بعد آخر قراءة، القراءة السابقة = قراءة العداد الجديد
+  select m.new_value, m.created_at, m.cycle_no, m.after_reading into mc from meter_changes m
+  where m.customer_id = cust and (n is null or m.cycle_no < n or (m.cycle_no = n and not m.after_reading))
+  order by m.cycle_no desc, m.after_reading desc, m.created_at desc limit 1;
+  if mc.created_at is not null and (lr.number is null or mc.cycle_no > lr.number or (mc.cycle_no = lr.number and mc.after_reading)) then
+    return query select mc.new_value, mc.created_at;
+  else
+    return query select coalesce(lr.value, (select initial_reading from customers where id = cust)), lr.created_at;
+  end if;
+end $$;
+
+-- القراءة اللي بتنحسب منها القراءة الجاية للمشترك (آخر قراءة أو آخر تغيير عداد، أيهم أحدث)
+create or replace function public.meter_baseline(cust uuid) returns numeric
+language plpgsql stable security definer set search_path = public as $$
+declare lr record; mc record;
+begin
+  select r.value, cy.number into lr from readings r join cycles cy on cy.id = r.cycle_id
+  where r.customer_id = cust order by cy.number desc, r.created_at desc limit 1;
+  select m.new_value, m.cycle_no, m.after_reading, m.created_at into mc from meter_changes m where m.customer_id = cust
+  order by m.cycle_no desc, m.after_reading desc, m.created_at desc limit 1;
+  if mc.created_at is not null and (lr.number is null or mc.cycle_no > lr.number or (mc.cycle_no = lr.number and mc.after_reading)) then
+    return mc.new_value;
+  end if;
+  return coalesce(lr.value, (select initial_reading from customers where id = cust));
+end $$;
 
 create or replace function public.reading_locked(cust uuid, cyc uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -1176,12 +1232,10 @@ begin
   from cycles where company_id = cid;
   select count(*) into n_readings from readings where company_id = cid;
   perform set_config('addad.reset_company', cid::text, true);
-  -- آخر قراءة لكل مشترك بتصير قراءته الأولى
-  update customers c set initial_reading = lr.value
-  from (select distinct on (r.customer_id) r.customer_id, r.value
-        from readings r join cycles cy on cy.id = r.cycle_id
-        where r.company_id = cid order by r.customer_id, cy.number desc, r.created_at desc) lr
-  where c.id = lr.customer_id and c.company_id = cid;
+  -- آخر قراءة لكل مشترك (أو قراءة عداده الجديد إذا تغيّر بعدها) بتصير قراءته الأولى
+  update customers c set initial_reading = meter_baseline(c.id)
+  where c.company_id = cid and (exists (select 1 from readings r where r.customer_id = c.id)
+                                or exists (select 1 from meter_changes m where m.customer_id = c.id));
   get diagnostics n_customers = row_count;
   delete from notifications where company_id = cid;
   delete from messages where company_id = cid;
@@ -1189,6 +1243,7 @@ begin
   delete from ledger where company_id = cid;
   delete from payments where company_id = cid;
   delete from reading_edits where company_id = cid;
+  delete from meter_changes where company_id = cid;
   delete from readings where company_id = cid;
   delete from cash_closings where company_id = cid;
   delete from main_meter_readings where company_id = cid;
@@ -1289,6 +1344,68 @@ revoke execute on function public.submit_opening_reading(uuid, numeric), public.
 grant execute on function public.submit_opening_reading(uuid, numeric), public.set_initial_reading(uuid, numeric, text),
   public.finish_opening_round(), public.add_opening_balance(uuid, numeric, text) to authenticated;
 
+-- تغيير العداد (#21، المدير): القراءة الجاية بتنحسب من قراءة العداد الجديد. الرصيد والقراءات القديمة ما بتتغيّر.
+-- p_old_final (اختياري): آخر رقم على العداد القديم. إذا المشترك ما انقرأ بالدورة الحالية بتصير قراءته فيها
+-- (فاتورة عادية)، وإذا انقرأ بينضاف فرق الاستهلاك بقيد «تسوية» بسعر الكيلو بدون حد أدنى.
+create or replace function public.change_meter(p_customer uuid, p_new_value numeric, p_old_final numeric default null,
+  p_new_meter_no text default null, p_reason text default '') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare cid uuid; c customers; cy cycles; base numeric; mode text; amt numeric; ref uuid; res jsonb;
+  ph price_history; pr numeric; bill record; mc meter_changes;
+begin
+  cid := require_perm('admin');
+  if p_new_value is null or p_new_value < 0 then perform fail('قراءة العداد الجديد غير صحيحة', 'invalid'); end if;
+  if p_old_final is not null and p_old_final < 0 then perform fail('القراءة الأخيرة للعداد القديم غير صحيحة', 'invalid'); end if;
+  if (select opening_round from company_settings where company_id = cid) then
+    perform fail('خلال الجولة الافتتاحية تُعدَّل قراءة البداية مباشرة بدلاً من تغيير العداد', 'opening');
+  end if;
+  select * into c from customers where id = p_customer and company_id = cid for update;
+  if c.id is null then perform fail('المشترك غير موجود', 'not_found'); end if;
+  base := meter_baseline(c.id);
+  select * into cy from cycles where company_id = cid order by number desc limit 1;
+
+  if p_old_final is not null then
+    if p_old_final < base then
+      perform fail(format('القراءة الأخيرة للعداد القديم (%s) أقل من القراءة السابقة (%s)', fmt_num(p_old_final), fmt_num(base)), 'reading_lower');
+    end if;
+    if cy.id is not null and cy.status <> 'closed'
+       and not exists (select 1 from readings where customer_id = c.id and cycle_id = cy.id) then
+      -- قراءة الدورة الحالية = آخر رقم على العداد القديم (فاتورة عادية بالحد الأدنى إذا مفعّل)
+      res := submit_reading(gen_random_uuid(), c.id, cy.id, p_old_final, false, null);
+      mode := 'reading'; ref := (res -> 'reading' ->> 'id')::uuid; amt := (res -> 'reading' ->> 'final_amount')::numeric;
+    elsif p_old_final > base then
+      ph := price_at(cid, now());
+      pr := case when c.price_tier_id is not null then coalesce((select t.price from price_tiers t where t.id = c.price_tier_id), ph.price_general)
+                 when c.is_special then ph.price_special else ph.price_general end;
+      select * into bill from calc_bill(p_old_final - base, pr, -1, 0);
+      mode := 'adjustment'; amt := bill.final;
+      if amt <> 0 then
+        insert into ledger(company_id, customer_id, kind, amount, cycle_id, note, created_by)
+        values (cid, c.id, 'adjustment', amt, cy.id,
+                format('استهلاك العداد القديم قبل تغييره: %s ← %s (%s كيلو)', fmt_num(base), fmt_num(p_old_final), fmt_num(p_old_final - base)), auth.uid())
+        returning id into ref;
+      end if;
+    end if;
+  end if;
+
+  insert into meter_changes(company_id, customer_id, cycle_id, cycle_no, after_reading, old_meter_no, new_meter_no, old_base, old_final_value,
+    final_amount, final_mode, ref_id, new_value, reason, created_by)
+  values (cid, c.id, cy.id, coalesce(cy.number, 0),
+    cy.id is not null and exists (select 1 from readings where customer_id = c.id and cycle_id = cy.id), c.meter_no, coalesce(nullif(trim(p_new_meter_no), ''), c.meter_no), base, p_old_final,
+    amt, mode, ref, p_new_value, coalesce(trim(p_reason), ''), auth.uid())
+  returning * into mc;
+  if nullif(trim(p_new_meter_no), '') is not null then
+    update customers set meter_no = trim(p_new_meter_no) where id = c.id;
+  end if;
+  insert into audit_log(company_id, actor, action, entity, entity_id, before, after)
+  values (cid, auth.uid(), 'meter_change', 'customers', c.id::text,
+          jsonb_build_object('meter_no', c.meter_no, 'base', base, 'old_final', p_old_final),
+          jsonb_build_object('meter_no', mc.new_meter_no, 'new_value', p_new_value, 'final_amount', amt, 'mode', mode, 'reason', mc.reason));
+  return jsonb_build_object('status', 'ok', 'change', to_jsonb(mc), 'balance', customer_balance(c.id));
+end $$;
+revoke execute on function public.change_meter(uuid, numeric, numeric, text, text) from public, anon;
+grant execute on function public.change_meter(uuid, numeric, numeric, text, text) to authenticated;
+
 -- حذف شركة نهائياً (مطوّر المنصة): معاينة، نسخة احتياطية كاملة قبل الحذف، والحذف نفسه
 create or replace function public.company_purge_preview(p_company uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -1310,7 +1427,7 @@ language plpgsql stable security definer set search_path = public as $$
 declare res jsonb := '{}'::jsonb; t text; part jsonb;
 begin
   if not is_platform_admin() then perform fail('هذه العملية متاحة لمطوّر المنصة فقط', 'forbidden'); end if;
-  foreach t in array array['customers','cycles','readings','reading_edits','ledger','payments','messages','disconnections',
+  foreach t in array array['customers','cycles','readings','reading_edits','meter_changes','ledger','payments','messages','disconnections',
                            'price_history','price_tiers','company_settings','expenses','cash_closings','main_meter_readings'] loop
     execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]''::jsonb) from public.%I x where x.company_id = $1', t)
       into part using p_company;
@@ -1715,6 +1832,7 @@ alter table public.customers           enable row level security;
 alter table public.cycles              enable row level security;
 alter table public.readings            enable row level security;
 alter table public.reading_edits       enable row level security;
+alter table public.meter_changes       enable row level security;
 alter table public.ledger              enable row level security;
 alter table public.payments            enable row level security;
 alter table public.messages            enable row level security;
@@ -1744,7 +1862,7 @@ create policy settings_select on public.company_settings for select to authentic
 do $$
 declare t text;
 begin
-  foreach t in array array['price_history','customers','cycles','readings','reading_edits','ledger','payments','disconnections','price_tiers'] loop
+  foreach t in array array['price_history','customers','cycles','readings','reading_edits','meter_changes','ledger','payments','disconnections','price_tiers'] loop
     execute format('drop policy if exists member_select on public.%I', t);
     execute format('create policy member_select on public.%I for select to authenticated using (is_member(company_id))', t);
   end loop;
@@ -1788,7 +1906,7 @@ revoke all on all functions in schema public from public, anon;
 grant select on public.cash_closings to authenticated;
 grant select on public.price_tiers to authenticated;
 grant select on public.companies, public.profiles, public.company_settings, public.price_history,
-  public.customers, public.cycles, public.readings, public.reading_edits, public.ledger, public.payments,
+  public.customers, public.cycles, public.readings, public.reading_edits, public.meter_changes, public.ledger, public.payments,
   public.messages, public.disconnections, public.audit_log, public.notifications, public.customer_overview
   to authenticated;
 grant select, insert, update, delete on public.expenses, public.main_meter_readings to authenticated;
@@ -1810,6 +1928,7 @@ revoke execute on function
   public.price_at(uuid, timestamptz),
   public.render_reading_message(uuid),
   public.previous_reading(uuid, uuid),
+  public.meter_baseline(uuid),
   public.reading_locked(uuid, uuid),
   public.cycle_period(uuid)
 from public, anon, authenticated;

@@ -151,7 +151,7 @@ export class RoundView {
 
     const already = this.#isRead(c);
     this.#shownRead = !!already;
-    const prevDate = opening ? "للمقارنة فقط" : c.prev_read_at ? Fmt.dayDate(c.prev_read_at) : "القراءة الأولى";
+    const prevDate = opening ? "للمقارنة فقط" : c.prev_new_meter ? `عداد جديد منذ ${Fmt.dayDate(c.prev_read_at)}` : c.prev_read_at ? Fmt.dayDate(c.prev_read_at) : "القراءة الأولى";
     const card = h("section", { class: "round__card" },
       h("div", { class: "round__who" },
         h("div", {},
@@ -162,7 +162,7 @@ export class RoundView {
           already && badge("تمت القراءة", "ok"),
           c._pending && badge("بانتظار المزامنة", "warn"))),
       h("div", { class: "round__prev" },
-        h("span", { class: "muted", text: opening ? "القراءة المسجّلة سابقاً" : "القراءة السابقة للعداد" }),
+        h("span", { class: "muted", text: opening ? "القراءة المسجّلة سابقاً" : c.prev_new_meter ? "قراءة بداية العداد الجديد" : "القراءة السابقة للعداد" }),
         h("strong", { class: "round__prev-value", text: Fmt.num(opening ? c.initial_reading : c.prev_value) }),
         h("span", { class: "muted", text: prevDate })),
       !already && h("label", { class: "round__label", text: opening ? "أدخل القراءة الحقيقية الظاهرة على العداد" : "أدخل القراءة الحالية الظاهرة على العداد" }),

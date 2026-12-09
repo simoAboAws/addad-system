@@ -48,20 +48,22 @@ export class CustomerHistory {
     const cid = store.profile.company_id;
     const since = new Date(Date.now() - SINCE_DAYS * 864e5).toISOString();
     try {
-      const [ledger, readings, edits, payments, disc] = await Promise.all([
+      const [ledger, readings, edits, payments, disc, meters] = await Promise.all([
         api.selectAll("ledger", (q) => q.eq("company_id", cid).order("created_at", { ascending: true })),
         api.selectAll("readings", (q) => q.eq("company_id", cid).gte("created_at", since).order("created_at", { ascending: false }), "*, cycles(number, scheduled_date)"),
         api.selectAll("reading_edits", (q) => q.eq("company_id", cid).order("created_at", { ascending: false })),
         api.selectAll("payments", (q) => q.eq("company_id", cid).gte("created_at", since).order("created_at", { ascending: false })),
         api.selectAll("disconnections", (q) => q.eq("company_id", cid).order("created_at", { ascending: false })),
+        api.selectAll("meter_changes", (q) => q.eq("company_id", cid).order("created_at", { ascending: false })).catch((e) => { if (e.network) throw e; return []; }),
       ]);
       const by = {};
-      const slot = (id) => (by[id] ??= { ledger: [], readings: [], edits: [], payments: [], disc: [] });
+      const slot = (id) => (by[id] ??= { ledger: [], readings: [], edits: [], payments: [], disc: [], meters: [] });
       for (const r of ledger) slot(r.customer_id).ledger.push(r);
       for (const r of readings) { const x = slot(r.customer_id); if (x.readings.length < 30) x.readings.push(r); }
       for (const r of edits) slot(r.customer_id).edits.push(r);
       for (const r of payments) { const x = slot(r.customer_id); if (x.payments.length < 50) x.payments.push(r); }
       for (const r of disc) { const x = slot(r.customer_id); if (x.disc.length < 10) x.disc.push(r); }
+      for (const r of meters) { const x = slot(r.customer_id); if (x.meters.length < 20) x.meters.push(r); }
       this.#cache = { at: new Date().toISOString(), by };
       await this.#app.db.set(this.#key, this.#cache);
       return true;

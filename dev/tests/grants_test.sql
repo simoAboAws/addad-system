@@ -16,7 +16,7 @@ declare
     'reset_company_data','reset_preview','reverse_payment','save_customer','save_price_tier','set_company_logo',
     'set_customer_status','set_customers_panel','set_cycle_date','set_cycle_number','set_initial_reading',
     'sms_status','submit_opening_reading','submit_reading','update_settings','update_staff',
-    'min_waive_preview','waive_min_current_cycle','submit_rating','platform_ratings'];
+    'min_waive_preview','waive_min_current_cycle','submit_rating','platform_ratings','change_meter'];
   bad text;
 begin
   select string_agg(p.oid::regprocedure::text, ', ') into bad

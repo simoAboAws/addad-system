@@ -19,7 +19,7 @@ export function tempCustomerRow(store, p, createdAt = new Date().toISOString()) 
     phone: p.phone ?? "", meter_no: p.meter_no ?? "", address: p.address ?? "", is_special: !!p.is_special, price_tier_id: p.price_tier_id || null, panel: p.panel ?? "", status: "active",
     route_order: p.route_order ?? LAST_ROUTE, initial_reading: init, notes: p.notes ?? "", created_at: createdAt,
     balance, last_value: null, current_cycle_id: store.state.cycle?.id ?? null, read_this_cycle: false, current_reading_id: null,
-    current_value: null, current_invoice: null, prev_value: init, prev_read_at: null, current_locked: false, paid_since_invoice: 0,
+    current_value: null, current_invoice: null, prev_value: init, prev_read_at: null, prev_new_meter: false, current_locked: false, paid_since_invoice: 0,
     pay_status: balance > 0 ? "due" : "paid", late_days: null, is_new: true, avg_consumption: null, compliance: null,
     _pending: true, _temp: true,
   };
